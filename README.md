@@ -17,6 +17,22 @@ volume `pgdata`. Only `docker compose down -v` deletes it.
 
 To move it to another computer, zip this folder, unzip it there and start it the same way.
 
+## Put it online (Render)
+
+The repository has a `render.yaml` Blueprint and a root `Dockerfile`. On Render, the whole app runs as **one web service**, which serves both the pages and the API, plus a **PostgreSQL database**.
+
+1. Sign in at https://render.com with the GitHub account that can see this repository.
+2. Go to **New → Blueprint**, choose `Visual3verse/INDIA-TODAY` and click **Apply**. Render creates `india-today-social-analysis` (web) and `india-today-db` (PostgreSQL), and connects them.
+3. Wait for the first build, which takes about 5–10 minutes. Then open the address Render shows, for example `https://india-today-social-analysis.onrender.com`.
+4. Upload and approve the months again. The online database starts empty.
+
+Every `git push` to `main` redeploys automatically.
+
+Free plan limits (Render's rules):
+- The web service sleeps after 15 minutes without visits, so the first visit after that takes about a minute.
+- The free database expires 30 days after it is created. To keep the data, switch `india-today-db` to a paid plan in Render before then.
+- Anyone with the address can open the app. There is no login.
+
 ## Data pages
 
 | Page | What it does |

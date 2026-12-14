@@ -3,6 +3,7 @@
 The web page is served by nginx (frontend/). Run with Docker Compose: see README.md.
 """
 import io
+import os
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -364,3 +365,12 @@ def update_segment(key: str, item: SegmentIn, db: Session = Depends(get_db)):
     seg.sets, seg.primary_channel = "|".join(sets), T.clean(item.primary)
     db.commit()
     return {"key": key, "sets": sets, "primary": seg.primary_channel}
+
+
+# ---------- one-service hosting (Render) ----------
+# When STATIC_DIR is set (see the root Dockerfile), the built web pages are served from here too,
+# so the whole app runs as one web service. Locally, Docker Compose uses nginx instead.
+_static = os.getenv("STATIC_DIR")
+if _static and Path(_static).is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=_static, html=True), name="web")
