@@ -1,0 +1,129 @@
+# Social Media Analysis (Shareablee converter) · India Today Group
+
+Upload one month's raw Shareablee file and download the output workbook (Sheet1 + Sheet3).
+You check the output, then **approve** it. Only approved months go to the analysis.
+
+## Start it
+
+You only need **Docker Desktop**.
+
+- **Windows:** double-click `start_windows.bat`
+- **Mac / Linux:** run `./start_mac_linux.sh`
+- Or: `docker compose up -d --build`
+
+Then open **http://localhost:8080**. The first start takes a few minutes, because Docker
+downloads what it needs. Stop it with `docker compose down`. Your data is kept in the Docker
+volume `pgdata`. Only `docker compose down -v` deletes it.
+
+To move it to another computer, zip this folder, unzip it there and start it the same way.
+
+## Data pages
+
+| Page | What it does |
+|---|---|
+| **Upload & approve** | Choose or drop the raw .xlsx. It converts at once and shows **Download output**. Brands with no Competitor Set (#N/A) are listed, and you can give them a group there. Check the output table, then approve it for a month. |
+| **All uploads** | Every upload is kept. Download it again, approve or undo approval, re-apply groups, or delete it (asks first). **Upload a final output file:** instead of raw data, upload a finished file. The app reads its Sheet3 (or an older Sheet2) with the columns Name, Data, Metrics, Competitor Set, Platform. The file is kept exactly as it is, #N/A means no group, and the month comes from its Date column or the month you pick. Approve it like any other upload. |
+| **Competitor Sets** | Which group each brand belongs to. Edit, add, remove, or upload a whole list (.xlsx with `Name`, `Competitor Set`). |
+
+Every page has **Download data** (CSV for Excel, or JSON), with a timestamped file name.
+The whole app switches between English and Hindi (EN / हिं in the header).
+
+### Conversion rules (`backend/app/transform.py`)
+
+The output file `<original name>_output.xlsx` has exactly two sheets:
+
+- **Sheet1**: the raw sheet, copied unchanged (values and formatting).
+- **Sheet3**: `Name | Data | Metrics | Competitor Set | Platform`, with one row per brand per metric. Every brand is kept.
+  - **Name** and **Data** are copied exactly: no trimming and no rounding. "Private" and "n/a" stay as text.
+  - **Competitor Set** is looked up in the Competitor Sets list in the same way as Excel's VLOOKUP: case does not matter, but spaces do. If it isn't found, the cell is a real `#N/A` error.
+  - **Platform** comes from the metric name: `FB` Facebook, `IG` Instagram, `X` Twitter, `YouTube` YouTube. Reels Plays = Facebook, Reel Views / Views (Total) = Instagram, Channel Views = YouTube.
+  - Rows are sorted by Metrics, then Name.
+  - The header is bold, there is a filter on A1:E, and the column widths are 18.44 / 22.44 / 32.55 / 14.44 / 19.44.
+
+No month or other input is needed to convert. The month is chosen when you approve.
+
+### Approval
+
+- Each upload starts as **Waiting for approval**.
+- You approve an upload for a month. Only one upload per month can be approved: approving another one for the same month replaces it, so a month is never counted twice.
+- In the analysis, "Private" and "n/a" values are skipped. They are never treated as 0.
+
+## Social Media Analysis (approved months only)
+
+There is one page per comparison: **INDIA TODAY** (English), **Aaj Tak** (Hindi) and **Business Today** (Business).
+Our channel is always compared with each competitor. **Nothing is added up across channels or platforms.**
+
+- **Compare with:** choose which competitors are included. Ranks and gaps update straight away.
+- **Headline tiles:** number of #1 and top-3 positions, our strongest and weakest platform, and our main rival.
+- **Platform cards:** for Facebook, Instagram, X and YouTube, our followers, engagement and video views, our rank, and the gap to the leader (or our lead).
+- **Where we win / Watch / Act now:** short plain-language findings.
+- **Scorecard:** 7 measures × 4 platforms. Each shows our value, our rank, the gap to the leader, and how we compare with the typical (median) rival.
+- **Platform deep dive:** ranked bars for each measure, a content strategy map (posts vs engagement per post), and trends once there are two or more months.
+- **Head-to-head:** us vs any one competitor on every measure.
+- **Momentum:** month-on-month change vs the market. It appears once two months are approved.
+- **Competitive matrix:** every channel's rank on every measure.
+
+**By platform** (left menu: Facebook | Instagram | X (Twitter) | YouTube): each platform has its own page, with a switch at the top for INDIA TODAY · English, Aaj Tak · Hindi and Business Today · Business. Each page shows only that platform's data:
+- the measure tiles, each with a rank strip
+- a "where we stand" dot chart
+- findings for that platform
+- a sortable table of every channel
+- ranked charts and the content map
+- head-to-head
+- every Shareablee metric for that platform
+
+Competitors are drawn in the platform's colour, and our channel always in red. Numbers use K / M / B (thousand / million / billion).
+
+**Trends** (left menu, "Over time") covers every approved month, so 6, 12 or more months can be compared.
+- **Choose:** the comparison, the platform, the period (last 3, 6 or 12 months, all months, or any from–to range) and the competitors.
+- **Tiles:** our latest value, change over the period vs the typical competitor, rank at the start → rank at the end, and a small trend line.
+- **Findings:** gaining / rivals to watch / losing ground.
+- **Value lines:** us, the 4 biggest competitors and the typical competitor.
+- **Growth index:** the first month = 100, so channels of any size compare fairly.
+- **Rank over time** on followers, engagement, video views and posts.
+- **Who grew fastest:** every channel's change over the period.
+- **Distance to #1:** our value as a % of the leader each month.
+- **Month-by-month table:** our value, change, rank, the #1 channel and its lead.
+
+At least two approved months are needed to show growth.
+
+**Categories & keywords** (left menu):
+- **By category:** pick one or more Competitor Sets (ITGD, Punjab Focussed, Sports …) and compare their channels on every platform. With nothing picked, it shows who leads each category, as a chart and a table.
+- **By keyword:** compare every channel whose name contains a word, for example "Tak", "NDTV" or "News18". Common words are suggested. Shareablee files have numbers per channel, not post text, so keywords search channel names.
+- **Highlight channel:** chooses which channel is "ours".
+- **Sharing:** the page address keeps the choice, so a view can be bookmarked or shared.
+
+**Download charts:** every chart has a **⤓ PNG** button. It saves the chart with its title and legend as a picture, entirely in the browser (html-to-image, MIT licence).
+
+**Mobile:** on a phone the left menu opens from the ☰ button. Cards stack, tabs scroll sideways and charts fit the screen. It was checked at 390 px wide.
+
+**Any channel** opens the same view for another channel. **Comparison settings** sets which groups each comparison covers and which channel is ours.
+
+## Tests
+
+```
+pip install -r backend/requirements.txt pytest httpx
+python -m pytest tests -v
+```
+
+The tests use a temporary SQLite database seeded from `data/competitor_sets.xlsx`.
+
+- `Book4.xlsx` → Sheet1 must be identical to the raw file. Sheet3 must have the layout above. Name, Data, Metrics and Platform must match `Book4_1.xlsx` cell for cell. The test also reports the Competitor Set cells that differ from `Book4_1.xlsx` (see the note below).
+- With the Competitor Set list saved inside `Book4_1.xlsx`, Sheet3 must match `Book4_1.xlsx` exactly, including every `#N/A`.
+
+Note: `Book4_1.xlsx` was made from an older Competitor Set list. Compared with `data/competitor_sets.xlsx`, 52 brands that it shows as #N/A now have a group. 3 brands whose names contain a non-breaking space are #N/A here.
+
+## Project layout
+
+```
+docker-compose.yml          db (PostgreSQL 16) + api (FastAPI) + web (React, served by nginx)
+backend/app/main.py         API
+backend/app/transform.py    raw -> Sheet1 + Sheet3 rules
+backend/app/analysis.py     per-platform comparison data from approved months
+backend/app/models.py       database tables
+frontend/src/               React pages, India Today Group design, English / Hindi text
+data/competitor_sets.xlsx   starting Competitor Set list (loaded on first start)
+tests/                      tests and their sample files
+```
+
+API docs: http://localhost:8080/docs

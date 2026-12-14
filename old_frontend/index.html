@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shareablee converter</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Sheet1 in, Sheet2 out</h1>
+    <p>Upload the raw Shareablee file and download it with Sheet2 formatted for the monthly report. Every month is saved.</p>
+    <nav>
+      <button class="tab" data-tab="convert" aria-selected="true">Convert</button>
+      <button class="tab" data-tab="history" aria-selected="false">History</button>
+      <button class="tab" data-tab="sets" aria-selected="false">Competitor Sets</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- CONVERT -->
+  <section id="convert" class="card panel">
+    <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
+    <div id="drop" tabindex="0" role="button">
+      <div><strong id="dropTitle">Upload raw file (.xlsx)</strong><small>Drop it here or click to choose</small></div>
+    </div>
+    <div class="row">
+      <label>Month <input type="month" id="month"></label>
+      <label>"Private" / "n/a"
+        <select id="missing">
+          <option value="keep">Keep text (Nov style)</option>
+          <option value="zero">Change to 0 (Oct style)</option>
+          <option value="blank">Leave blank</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">Leave Month empty to read it from the file name, e.g. "…_Dec-2026.xlsx". Uploading a month again replaces it.</p>
+    <button id="goBtn" class="primary" disabled>Convert</button>
+    <p id="msg" role="status"></p>
+
+    <div id="done" hidden>
+      <h2 id="doneTitle"></h2>
+      <a id="dlLink" class="primary btn" href="#">Download Sheet2 file</a>
+      <div id="unBox" hidden>
+        <h3>New channels with no Competitor Set</h3>
+        <p class="hint">Pick a group and save. The file is updated straight away and the choice is remembered for next month.</p>
+        <div id="unList" class="un"></div>
+        <button id="saveUn" class="secondary">Save groups</button>
+      </div>
+      <h3>Preview</h3>
+      <div class="scroll"><table><thead><tr><th>Name</th><th>Data</th><th>Metrics</th><th>Competitor Set</th><th>Platform</th><th>Date</th></tr></thead><tbody id="prev"></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="history" class="card panel" hidden>
+    <h2>Saved months</h2>
+    <div class="scroll"><table><thead><tr><th>Month</th><th>File</th><th>Channels</th><th>Rows</th><th>No group</th><th></th></tr></thead><tbody id="runs"></tbody></table></div>
+  </section>
+
+  <!-- COMPETITOR SETS -->
+  <section id="sets" class="card panel" hidden>
+    <h2>Competitor Sets</h2>
+    <p class="hint">Which group each channel belongs to. Edit a group and press Enter, or add a channel below.</p>
+    <div class="row">
+      <input id="setSearch" placeholder="Search channel or group" aria-label="Search">
+      <input type="file" id="setFile" accept=".xlsx" hidden>
+      <button id="setUpload" class="secondary">Upload list (.xlsx)</button>
+    </div>
+    <div class="row">
+      <input id="newName" placeholder="New channel name, e.g. Abc News (IN)" aria-label="New channel">
+      <input id="newSet" list="groups" placeholder="Group" aria-label="Group">
+      <button id="addSet" class="secondary">Add</button>
+    </div>
+    <datalist id="groups"></datalist>
+    <p id="setMsg" role="status"></p>
+    <div class="scroll"><table><thead><tr><th>Channel</th><th>Competitor Set</th><th></th></tr></thead><tbody id="setRows"></tbody></table></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
