@@ -40,7 +40,6 @@ const MEAS = [
   ['a', 'Actions', 'एक्शन', (M, n) => act(M.tot[n]) || null, v => num(v)],
   ['pv', 'Views per video', 'प्रति वीडियो व्यूज़', (M, n) => div(M.tot[n].v, M.tot[n].n), v => num(v)],
   ['apv', 'Actions per video', 'प्रति वीडियो एक्शन', (M, n) => div(act(M.tot[n]), M.tot[n].n), v => num(v)],
-  ['med', 'Middle video’s views', 'बीच वाले वीडियो के व्यूज़', (M, n) => M.info[n].median?.[M.fmt] ?? null, v => num(v)],
 ];
 
 export default function Dashboard({ Ms, d, open }) {

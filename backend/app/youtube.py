@@ -329,6 +329,7 @@ def insights(fmt: str, start: str | None = None, end: str | None = None, channel
         n, vs, a = o
         tv = sum(vs)
         return {"n": n, "share": round(n / total_n * 100, 1) if total_n else None, "med": statistics.median(vs) if vs else None,
+                "avg": round(tv / n) if n else None,
                 "apv": round(a / n, 1) if n else None, "apk": round(a / tv * 1000, 2) if tv else None}
 
     channels = sorted(base)

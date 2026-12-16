@@ -103,7 +103,7 @@ def test_upload_and_analysis(client):
     assert dur[("ABP News", "0-5", "video")] == (1, 2000) and dur[("ABP News", "0-5", "short")] == (1, 100)
 
     ins = client.get("/api/yt/insights?fmt=short").json()
-    assert ins["base"]["Aaj Tak"]["n"] == 1 and ins["base"]["ABP News"]["med"] == 100
+    assert ins["base"]["Aaj Tak"]["n"] == 1 and ins["base"]["ABP News"]["avg"] == 100 and ins["base"]["Aaj Tak"]["avg"] == 300
     seg = ins["segments"]
     assert seg["hour|12–6 AM"]["Aaj Tak"]["n"] == 1 and seg["weekday|Mon"]["Aaj Tak"]["share"] == 100
     assert "title|script_english" in seg

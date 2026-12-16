@@ -201,7 +201,6 @@ const MEASURES = [
   { id: 'videos', en: 'Videos posted', hi: 'पोस्ट किए वीडियो', help: ['All formats', 'सभी फ़ॉर्मेट'], get: (M, n) => M.tot[n].n },
   { id: 'views', en: 'Views', hi: 'व्यूज़', help: ['Views of the videos posted in the period', 'अवधि में पोस्ट हुए वीडियो के व्यूज़'], get: (M, n) => M.tot[n].v },
   { id: 'avg', en: 'Views per video', hi: 'प्रति वीडियो व्यूज़', help: ['Views ÷ videos (average)', 'व्यूज़ ÷ वीडियो (औसत)'], get: (M, n) => div(M.tot[n].v, M.tot[n].n) },
-  { id: 'median', en: 'Middle video’s views (median)', hi: 'बीच वाले वीडियो के व्यूज़ (मीडियन)', help: ['Line up all videos by views: the one in the middle. Half got more, half less', 'सभी वीडियो को व्यूज़ से लगाएँ: बीच वाला। आधे को ज़्यादा, आधे को कम'], get: (M, n) => M.info[n].median?.[M.fmt] ?? null },
   { id: 'actions', en: 'Actions', hi: 'एक्शन', help: ['Likes + comments', 'लाइक + कमेंट'], get: (M, n) => act(M.tot[n]) },
   { id: 'apv', en: 'Actions per video', hi: 'प्रति वीडियो एक्शन', help: ['(Likes + comments) ÷ videos', '(लाइक + कमेंट) ÷ वीडियो'], get: (M, n) => div(act(M.tot[n]), M.tot[n].n) },
   { id: 'apk', en: 'Actions per 1K views', hi: 'प्रति 1K व्यूज़ एक्शन', help: ['How many viewers react', 'कितने दर्शक प्रतिक्रिया देते हैं'], get: (M, n) => div(act(M.tot[n]) * 1000, M.tot[n].v), f: v => v.toLocaleString('en-US', { maximumFractionDigits: 1 }) },
@@ -450,7 +449,6 @@ function PerVideo({ M }) {
 
 const LEN_M = [
   ['pv', 'Views per video', 'प्रति वीडियो व्यूज़', o => div(o.v, o.n)],
-  ['med', 'Typical views', 'आम व्यूज़', o => (o.n ? o.med : null)],
   ['apv', 'Actions per video', 'प्रति वीडियो एक्शन', o => div(o.l + o.c, o.n)],
   ['n', 'Videos posted', 'पोस्ट किए वीडियो', o => o.n || null],
   ['share', '% of videos', 'वीडियो का %', (o, t) => (t ? Math.round(o.n / t * 1000) / 10 : null)],
@@ -878,8 +876,8 @@ function FormatOverview({ M, setSub }) {
       <PerVideo M={M} />
       <div className="grid g2" style={{ marginTop: 16 }}>
         <League title={tx(lang, `${fname} · views`, `${fname} · व्यूज़`)} rows={cellOf(M, MID('views')).b} tint={FMT[M.fmt][2]} fmt={num} showChange={false} />
-        <League title={tx(lang, `${fname} · middle video’s views`, `${fname} · बीच वाले वीडियो के व्यूज़`)} sub={tx(lang, 'Line up a channel’s videos from most to least viewed and take the one in the middle.', 'चैनल के वीडियो को सबसे ज़्यादा से सबसे कम व्यूज़ तक लगाएँ और बीच वाला लें।')}
-          rows={cellOf(M, MID('median')).b} tint={FMT[M.fmt][2]} fmt={num} showChange={false} />
+        <League title={tx(lang, `${fname} · views per video`, `${fname} · प्रति वीडियो व्यूज़`)} sub={tx(lang, 'Views ÷ videos posted.', 'व्यूज़ ÷ पोस्ट किए वीडियो।')}
+          rows={cellOf(M, MID('avg')).b} tint={FMT[M.fmt][2]} fmt={num} showChange={false} />
       </div>
     </>
   );
@@ -919,15 +917,15 @@ function DeepAnalysis({ M, range }) {
   const dimName = key => { const d0 = DIMS.find(x => x[0] === key.split('|')[0]); return lang === 'hi' ? d0[2] : d0[1]; };
   const B = ins.base[P];
   const r2 = x => (x === null || x === undefined ? null : Math.round(x * 100) / 100);
-  const mkBase = { med: median(rivals.map(n => ins.base[n]?.med ?? null)), apk: r2(median(rivals.map(n => ins.base[n]?.apk ?? null))) };
+  const mkBase = { avg: median(rivals.map(n => ins.base[n]?.avg ?? null)), apk: r2(median(rivals.map(n => ins.base[n]?.apk ?? null))) };
   const minN = Math.max(10, Math.round(B.n * 0.01));
   const rows = Object.entries(ins.segments).map(([key, by]) => {
     const us = by[P];
     const rv = rivals.map(n => by[n]).filter(x => x && x.n >= 5);
-    const mk = { med: median(rv.map(x => x.med)), apk: r2(median(rv.map(x => x.apk))), share: median(rivals.map(n => by[n]?.share ?? 0)),
-      lift: median(rivals.filter(n => by[n]?.n >= 5 && ins.base[n]?.med).map(n => by[n].med / ins.base[n].med)) };
-    return { key, dim: key.split('|')[0], us, mk, liftV: us && B.med ? us.med / B.med : null, liftE: us && B.apk ? us.apk / B.apk : null,
-      gap: us && mk.med ? us.med / mk.med - 1 : null };
+    const mk = { avg: median(rv.map(x => x.avg)), apk: r2(median(rv.map(x => x.apk))), share: median(rivals.map(n => by[n]?.share ?? 0)),
+      lift: median(rivals.filter(n => by[n]?.n >= 5 && ins.base[n]?.avg).map(n => by[n].avg / ins.base[n].avg)) };
+    return { key, dim: key.split('|')[0], us, mk, liftV: us && B.avg ? us.avg / B.avg : null, liftE: us && B.apk ? us.apk / B.apk : null,
+      gap: us && mk.avg ? us.avg / mk.avg - 1 : null };
   });
   const ok = r => r.us && r.us.n >= minN;
   const pctx = x => `${x >= 0 ? '+' : '−'}${Math.round(Math.abs(x) * 100)}%`;
@@ -951,7 +949,7 @@ function DeepAnalysis({ M, range }) {
   return (
     <>
       <div className="dp-verdict">
-        <div><small>{tx(lang, `${fname} · our middle video`, `${fname} · हमारा बीच वाला वीडियो`)}</small><b>{num(B.med)}</b><span>{tx(lang, `typical rival ${num(mkBase.med)}`, `आम प्रतिस्पर्धी ${num(mkBase.med)}`)}</span></div>
+        <div><small>{tx(lang, `${fname} · our views per video`, `${fname} · हमारे प्रति वीडियो व्यूज़`)}</small><b>{num(B.avg)}</b><span>{tx(lang, `typical rival ${num(mkBase.avg)}`, `आम प्रतिस्पर्धी ${num(mkBase.avg)}`)}</span></div>
         <div><small>{tx(lang, `${fname} · actions per 1K views`, `${fname} · प्रति 1K व्यूज़ एक्शन`)}</small><b>{B.apk ?? '–'}</b><span>{tx(lang, `typical rival ${mkBase.apk ?? '–'}`, `आम प्रतिस्पर्धी ${mkBase.apk ?? '–'}`)}</span></div>
         <div><small>{tx(lang, `${fname} · actions per video`, `${fname} · प्रति वीडियो एक्शन`)}</small><b>{B.apv}</b><span>{tx(lang, `${cnt(B.n)} videos`, `${cnt(B.n)} वीडियो`)}</span></div>
         <p>{tx(lang, `How to read this: every group below compares our ${fname.toLowerCase()} in that group with our usual ${fname.toLowerCase()} (what lifted us), and with the typical competitor in the same group (where we lag). Groups need at least ${minN} of our videos.`,
@@ -967,33 +965,33 @@ function DeepAnalysis({ M, range }) {
         </section>
         <section className="dp good">
           <h3>{tx(lang, 'What got us more views', 'किससे ज़्यादा व्यूज़ मिले')}</h3>
-          <div className="card-sub">{tx(lang, `Groups where our middle video beat our usual ${num(B.med)}.`, `जहाँ हमारा बीच वाला वीडियो हमारे आम ${num(B.med)} से ऊपर रहा।`)}</div>
-          <ul>{viewsUp.length ? viewsUp.map(r => <Item key={r.key} r={r}>{tx(lang, `middle video ${num(r.us.med)} (${times(r.liftV)} our usual) · ${cnt(r.us.n)} videos`, `बीच वाला वीडियो ${num(r.us.med)} (हमारे आम का ${times(r.liftV)}) · ${cnt(r.us.n)} वीडियो`)}</Item>)
+          <div className="card-sub">{tx(lang, `Groups where our views per video beat our usual ${num(B.avg)}.`, `जहाँ हमारे प्रति वीडियो व्यूज़ हमारे आम ${num(B.avg)} से ऊपर रहे।`)}</div>
+          <ul>{viewsUp.length ? viewsUp.map(r => <Item key={r.key} r={r}>{tx(lang, `${num(r.us.avg)} views per video (${times(r.liftV)} our usual) · ${cnt(r.us.n)} videos`, `प्रति वीडियो ${num(r.us.avg)} व्यूज़ (हमारे आम का ${times(r.liftV)}) · ${cnt(r.us.n)} वीडियो`)}</Item>)
             : <li className="muted">{tx(lang, 'No group clearly above our usual.', 'कोई समूह साफ़ तौर पर ऊपर नहीं।')}</li>}</ul>
         </section>
         <section className="dp bad">
           <h3>{tx(lang, 'Where we lag competitors', 'जहाँ हम प्रतिस्पर्धियों से पीछे')}</h3>
-          <div className="card-sub">{tx(lang, 'Same group, our middle video against the typical competitor’s. Biggest impact first.', 'उसी समूह में हमारा बीच वाला वीडियो बनाम आम प्रतिस्पर्धी का। सबसे बड़ा असर पहले।')}</div>
-          <ul>{lag.length ? lag.map(r => <Item key={r.key} r={r}>{tx(lang, `ours ${num(r.us.med)} vs typical competitor ${num(r.mk.med)} (${pctx(r.gap)}) · ${cnt(r.us.n)} of our videos`, `हमारा ${num(r.us.med)} बनाम आम प्रतिस्पर्धी ${num(r.mk.med)} (${pctx(r.gap)}) · हमारे ${cnt(r.us.n)} वीडियो`)}</Item>)
+          <div className="card-sub">{tx(lang, 'Same group, our views per video against the typical competitor’s. Biggest impact first.', 'उसी समूह में हमारे प्रति वीडियो व्यूज़ बनाम आम प्रतिस्पर्धी के। सबसे बड़ा असर पहले।')}</div>
+          <ul>{lag.length ? lag.map(r => <Item key={r.key} r={r}>{tx(lang, `${num(r.us.avg)} views per video vs typical competitor ${num(r.mk.avg)} (${pctx(r.gap)}) · ${cnt(r.us.n)} of our videos`, `प्रति वीडियो ${num(r.us.avg)} व्यूज़ बनाम आम प्रतिस्पर्धी ${num(r.mk.avg)} (${pctx(r.gap)}) · हमारे ${cnt(r.us.n)} वीडियो`)}</Item>)
             : <li className="muted">{tx(lang, 'We are not far behind in any group.', 'किसी समूह में हम बहुत पीछे नहीं।')}</li>}</ul>
         </section>
         <section className="dp miss">
           <h3>{tx(lang, 'What we missed', 'हमने क्या छोड़ा')}</h3>
           <div className="card-sub">{tx(lang, 'Groups that do well for competitors, where we post much less than they do.', 'जो समूह प्रतिस्पर्धियों के लिए अच्छा करते हैं, पर जहाँ हम उनसे बहुत कम पोस्ट करते हैं।')}</div>
-          <ul>{missed.length ? missed.map(r => <Item key={r.key} r={r}>{tx(lang, `${Math.round(r.mk.share * 10) / 10}% of a typical competitor’s videos, only ${Math.round((r.us?.share ?? 0) * 10) / 10}% of ours; competitors get ${times(r.mk.lift)} their usual views here${r.us ? ` (our middle video ${num(r.us.med)} vs their ${num(r.mk.med)})` : ''}`,
-            `आम प्रतिस्पर्धी के ${Math.round(r.mk.share * 10) / 10}% वीडियो, हमारे सिर्फ़ ${Math.round((r.us?.share ?? 0) * 10) / 10}%; यहाँ प्रतिस्पर्धियों को अपने आम का ${times(r.mk.lift)} व्यूज़${r.us ? ` (हमारा बीच वाला वीडियो ${num(r.us.med)}, उनका ${num(r.mk.med)})` : ''}`)}</Item>)
+          <ul>{missed.length ? missed.map(r => <Item key={r.key} r={r}>{tx(lang, `${Math.round(r.mk.share * 10) / 10}% of a typical competitor’s videos, only ${Math.round((r.us?.share ?? 0) * 10) / 10}% of ours; competitors get ${times(r.mk.lift)} their usual views here${r.us ? ` (our views per video ${num(r.us.avg)} vs their ${num(r.mk.avg)})` : ''}`,
+            `आम प्रतिस्पर्धी के ${Math.round(r.mk.share * 10) / 10}% वीडियो, हमारे सिर्फ़ ${Math.round((r.us?.share ?? 0) * 10) / 10}%; यहाँ प्रतिस्पर्धियों को अपने आम का ${times(r.mk.lift)} व्यूज़${r.us ? ` (हमारे प्रति वीडियो व्यूज़ ${num(r.us.avg)}, उनके ${num(r.mk.avg)})` : ''}`)}</Item>)
             : <li className="muted">{tx(lang, 'No clear gap.', 'कोई साफ़ कमी नहीं।')}</li>}</ul>
           {overpost.length > 0 && <>
             <h4>{tx(lang, 'Effort not paying off', 'मेहनत का फ़ायदा नहीं')}</h4>
-            <ul>{overpost.map(r => <Item key={r.key} r={r}>{tx(lang, `${pc(r.us.share)} of our videos (typical competitor ${pc(r.mk.share)}) but our middle video is ${num(r.us.med)}, ${times(r.liftV)} our usual`,
-              `हमारे ${pc(r.us.share)} वीडियो (आम प्रतिस्पर्धी ${pc(r.mk.share)}), पर बीच वाला वीडियो ${num(r.us.med)}, हमारे आम का ${times(r.liftV)}`)}</Item>)}</ul></>}
+            <ul>{overpost.map(r => <Item key={r.key} r={r}>{tx(lang, `${pc(r.us.share)} of our videos (typical competitor ${pc(r.mk.share)}) but our views per video are ${num(r.us.avg)}, ${times(r.liftV)} our usual`,
+              `हमारे ${pc(r.us.share)} वीडियो (आम प्रतिस्पर्धी ${pc(r.mk.share)}), पर प्रति वीडियो व्यूज़ ${num(r.us.avg)}, हमारे आम का ${times(r.liftV)}`)}</Item>)}</ul></>}
         </section>
       </div>
 
       <div className="card" ref={refT} style={{ marginTop: 16 }}>
         <div className="card-head">
           <div><h3>{tx(lang, `${fname}: group by group`, `${fname}: समूह-दर-समूह`)}</h3>
-            <div className="card-sub">{tx(lang, '“Typical competitor” is the middle of the selected competitors. Green: we beat them; orange: we are 25%+ behind.', '“आम प्रतिस्पर्धी” चुने गए प्रतिस्पर्धियों का बीच वाला है। हरा: हम आगे; नारंगी: हम 25%+ पीछे।')}</div></div>
+            <div className="card-sub">{tx(lang, '“Typical competitor”: half the selected competitors are above it and half below. Green: we beat them; orange: we are 25%+ behind.', '“आम प्रतिस्पर्धी”: चुने गए आधे प्रतिस्पर्धी इससे ऊपर, आधे नीचे। हरा: हम आगे; नारंगी: हम 25%+ पीछे।')}</div></div>
           <div className="row card-tools"><MeasurePick list={DIMS} value={dim} onChange={setDim} />
             <button className="btn small ghost no-export" onClick={() => savePng(refT.current, `youtube ${fname} ${dim}`)}>⤓ PNG</button></div>
         </div>
@@ -1001,7 +999,7 @@ function DeepAnalysis({ M, range }) {
           <table className="dp-table">
             <thead><tr><th>{DIMS.find(x => x[0] === dim)[lang === 'hi' ? 2 : 1]}</th>
               <th className="n">{tx(lang, 'Our videos', 'हमारे वीडियो')}</th><th className="n">{tx(lang, 'Share of ours', 'हमारे में हिस्सा')}</th><th className="n">{tx(lang, 'Share, typical competitor', 'हिस्सा, आम प्रतिस्पर्धी')}</th>
-              <th className="n">{tx(lang, 'Our middle video', 'हमारा बीच वाला वीडियो')}</th><th className="n">{tx(lang, 'Typical competitor’s', 'आम प्रतिस्पर्धी का')}</th><th className="n">{tx(lang, 'Gap', 'अंतर')}</th>
+              <th className="n">{tx(lang, 'Our views / video', 'हमारे व्यूज़ / वीडियो')}</th><th className="n">{tx(lang, 'Typical competitor’s', 'आम प्रतिस्पर्धी का')}</th><th className="n">{tx(lang, 'Gap', 'अंतर')}</th>
               <th className="n">{tx(lang, 'Our actions / 1K views', 'हमारे एक्शन / 1K व्यूज़')}</th><th className="n">{tx(lang, 'Typical competitor’s', 'आम प्रतिस्पर्धी का')}</th></tr></thead>
             <tbody>{tbl.map(r => (
               <tr key={r.key}>
@@ -1009,8 +1007,8 @@ function DeepAnalysis({ M, range }) {
                 <td className="n">{cnt(r.us?.n ?? 0)}</td>
                 <td className="n">{r.us ? `${r.us.share}%` : '0%'}</td>
                 <td className="n muted">{r.mk.share !== null ? `${Math.round(r.mk.share * 10) / 10}%` : '–'}</td>
-                <td className="n"><b>{num(r.us?.med)}</b></td>
-                <td className="n muted">{num(r.mk.med)}</td>
+                <td className="n"><b>{num(r.us?.avg)}</b></td>
+                <td className="n muted">{num(r.mk.avg)}</td>
                 <td className="n"><span className={'dp-gap ' + (r.gap === null ? '' : r.gap >= 0 ? 'up' : r.gap <= -0.25 ? 'down' : '')}>{r.gap === null ? '–' : pctx(r.gap)}</span></td>
                 <td className="n">{r.us?.apk ?? '–'}</td>
                 <td className="n muted">{r.mk.apk ?? '–'}</td>
@@ -1021,7 +1019,7 @@ function DeepAnalysis({ M, range }) {
       </div>
 
       <div className="grid g2" style={{ marginTop: 16 }}>
-        <EngList title={tx(lang, `Our most engaging ${fname.toLowerCase()}`, `हमारे सबसे ज़्यादा एंगेजिंग ${fname}`)} sub={tx(lang, `Most actions per 1K views, among videos with at least ${num(B.med)} views.`, `कम से कम ${num(B.med)} व्यूज़ वाले वीडियो में प्रति 1K व्यूज़ सबसे ज़्यादा एक्शन।`)} rows={ins.most_engaging} tn={tn} />
+        <EngList title={tx(lang, `Our most engaging ${fname.toLowerCase()}`, `हमारे सबसे ज़्यादा एंगेजिंग ${fname}`)} sub={tx(lang, `Most actions per 1K views, among videos with at least ${num(B.avg)} views.`, `कम से कम ${num(B.avg)} व्यूज़ वाले वीडियो में प्रति 1K व्यूज़ सबसे ज़्यादा एक्शन।`)} rows={ins.most_engaging} tn={tn} />
         <EngList title={tx(lang, `Seen a lot, little reaction`, `देखे बहुत गए, प्रतिक्रिया कम`)} sub={tx(lang, 'Fewest actions per 1K views, among the same videos.', 'उन्हीं वीडियो में प्रति 1K व्यूज़ सबसे कम एक्शन।')} rows={ins.least_engaging} tn={tn} />
       </div>
     </>
