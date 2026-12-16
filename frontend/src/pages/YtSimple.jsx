@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useLang } from '../i18n.jsx';
 import { tx } from '../components/Bits.jsx';
-import { FMT, FMTS, catTotals, dayLabel, num } from './YouTube.jsx';
+import { FMT, FMTS, Periods, catTotals, dayLabel, num } from './YouTube.jsx';
 
 /* The simple view: Posts, Likes and Comments, for Shorts, Long videos and Live.
    No ranks: every list is sorted from most to least, Aaj Tak in red. */
@@ -308,5 +308,85 @@ export function DashLengths({ Ms, d, open }) {
       <div className="sx-sub" style={{ marginBottom: 6 }}>{tx(lang, 'Shortest first: seconds, then minutes. Click a length to compare every channel.', 'सबसे छोटे पहले: सेकंड, फिर मिनट। हर चैनल की तुलना के लिए लंबाई पर क्लिक करें।')}</div>
       <OurTable rows={rows} label={tx(lang, 'Video length', 'वीडियो की लंबाई')} f={f} onRow={() => open('length')} />
     </section>
+  );
+}
+
+/* ---------------- daily: posts, views, likes, comments and per post, day by day ---------------- */
+
+const DAILY = lang => [
+  ['n', tx(lang, 'Posts', 'पोस्ट'), o => o.n, 'count'],
+  ['v', tx(lang, 'Views', 'व्यूज़'), o => o.v, 'big'],
+  ['l', tx(lang, 'Likes', 'लाइक'), o => o.l, 'big'],
+  ['c', tx(lang, 'Comments', 'कमेंट'), o => o.c, 'big'],
+  ['vpp', tx(lang, 'Views per post', 'प्रति पोस्ट व्यूज़'), o => per(o.v, o.n), 'big'],
+  ['lpp', tx(lang, 'Likes per post', 'प्रति पोस्ट लाइक'), o => per(o.l, o.n), 'dec'],
+  ['cpp', tx(lang, 'Comments per post', 'प्रति पोस्ट कमेंट'), o => per(o.c, o.n), 'dec'],
+];
+const showAs = (kind, v) => (v === null || v === undefined ? '–' : kind === 'count' ? full(v) : kind === 'dec' ? dec(v) : num(v));
+
+export function DailyTab({ Ms }) {
+  const { lang } = useLang();
+  const [f, setF] = useState('short');
+  const M = Ms[f];
+  const [ch, setCh] = useState(M.P);
+  const C = M.names.includes(ch) ? ch : M.P;
+  const cols = DAILY(lang);
+  const days = M.days.filter(day => M.names.some(n => M.byDay[n][day]));
+  const rows = days.map(day => ({ day, o: M.byDay[C][day] || { n: 0, v: 0, l: 0, c: 0 } }));
+  const max = Object.fromEntries(cols.map(([k, , get]) => [k, Math.max(1e-9, ...rows.map(r => (r.o.n ? get(r.o) : 0) || 0))]));
+  const T = M.tot[C];
+  const csv = () => {
+    const head = ['Date', 'Format', 'Channel', ...cols.map(c => c[1])];
+    const lines = rows.map(r => [r.day, FMT[f][0], C, ...cols.map(([k, , get, kind]) => { const v = r.o.n ? get(r.o) : (k === 'n' ? 0 : ''); return v === null || v === '' ? '' : kind === 'dec' ? Math.round(v * 10) / 10 : Math.round(v); })]);
+    const text = [head, ...lines].map(l => l.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' }));
+    a.download = `daily_${C.replace(/\W+/g, '_')}_${f}_${M.start}_${M.end}.csv`;
+    a.click();
+  };
+  return (
+    <>
+      <div className="fp-head" style={{ '--fc': FMT[f][2] }}>
+        <div><div className="fp-kick">YouTube · {tx(lang, 'IST days', 'IST दिन')}</div><h2>{tx(lang, 'Daily', 'रोज़ाना')}</h2>
+          <div className="fp-def">{tx(lang, 'Posts, views, likes and comments, and each per post, day by day.', 'दिन-ब-दिन पोस्ट, व्यूज़, लाइक और कमेंट, और हर एक प्रति पोस्ट।')}</div></div>
+        <div className="fp-subs">{FMTS.map(x => <button key={x} aria-pressed={f === x} onClick={() => setF(x)}>{fName(x, lang)}</button>)}</div>
+      </div>
+
+      <section className="sx-panel">
+        <header className="sx-h">
+          <h2>{C} · {fName(f, lang)} · {tx(lang, 'day by day', 'दिन-ब-दिन')}</h2>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <span className="sx-sub">{tx(lang, 'Channel', 'चैनल')}</span>
+            <select className="sx-select" value={C} onChange={e => setCh(e.target.value)}>{[M.P, ...M.rivals].map(n => <option key={n}>{n}</option>)}</select>
+            <button className="btn small" onClick={csv}>⤓ CSV</button>
+          </div>
+        </header>
+        <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, 'Views, likes and comments belong to the videos posted that day (counted when the file was made). Per post = that day’s number ÷ that day’s posts.',
+          'व्यूज़, लाइक और कमेंट उस दिन पोस्ट हुए वीडियो के हैं (फ़ाइल बनने तक)। प्रति पोस्ट = उस दिन का आँकड़ा ÷ उस दिन की पोस्ट।')}</div>
+        <div className="table-wrap" style={{ maxHeight: 'none' }}>
+          <table className="sx-daily">
+            <thead><tr><th>{tx(lang, 'Date', 'तारीख़')}</th>{cols.map(([k, label]) => <th key={k} className={k.endsWith('pp') ? 'pp' : ''}>{label}</th>)}</tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.day}>
+                  <td className="d">{dayLabel(r.day, lang, { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+                  {cols.map(([k, , get, kind]) => {
+                    const v = r.o.n ? get(r.o) : (k === 'n' ? 0 : null);
+                    return <td key={k} className={k.endsWith('pp') ? 'pp' : ''}><i style={{ width: `${(v || 0) / max[k] * 100}%`, background: k.endsWith('pp') ? '#3E6FA8' : FMT[f][2] }} /><b title={v === null ? '' : kind === 'dec' ? dec(v) : full(v)}>{showAs(kind, v)}</b></td>;
+                  })}
+                </tr>
+              ))}
+              <tr className="tot">
+                <td className="d">{tx(lang, 'Whole period', 'पूरी अवधि')}</td>
+                {cols.map(([k, , get, kind]) => <td key={k} className={k.endsWith('pp') ? 'pp' : ''}><b>{showAs(kind, T.n ? get(T) : null)}</b></td>)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <h3 style={{ margin: '6px 0 10px' }}>{tx(lang, `Every channel · ${fName(f, lang)}`, `हर चैनल · ${fName(f, lang)}`)}</h3>
+      <Periods key={f} M={M} m0="n" />
+    </>
   );
 }

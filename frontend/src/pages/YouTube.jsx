@@ -10,7 +10,7 @@ import { median, ranks } from '../analytics.js';
 import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
-import SimpleDashboard, { CategoryNumbers, FormatNumbers, LengthNumbers, LengthTab } from './YtSimple.jsx';
+import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
    Every number is one channel's own videos. Channels are compared, never added together. */
@@ -33,6 +33,7 @@ const SECTIONS = [
   ['short', 'Shorts', 'शॉर्ट्स'],
   ['video', 'Long videos', 'लंबे वीडियो'],
   ['live', 'Live', 'लाइव'],
+  ['daily', 'Daily', 'रोज़ाना'],
   ['length', 'Video length', 'वीडियो की लंबाई'],
 ];
 /** Inside each format tab. */
@@ -164,6 +165,7 @@ export default function YouTube({ meta }) {
       </div>
       {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} />}
       {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
+      {sec === 'daily' && <DailyTab Ms={Ms} />}
       {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </>
   );
@@ -172,6 +174,7 @@ export default function YouTube({ meta }) {
 /* ---------------- the numbers ---------------- */
 
 const blank = () => ({ n: 0, v: 0, l: 0, c: 0 });
+export { Periods };
 export function build(d, P, on, topic = '', fmt = '') {
   const names = d.channels.map(c => c.name).filter(n => n === P || on.has(n));
   const info = Object.fromEntries(d.channels.map(c => [c.name, c]));
@@ -527,8 +530,12 @@ function Lengths({ M, d }) {
 
 const PER_M = [
   ['n', 'Posts', 'पोस्ट', o => o.n || null, true],
-  ['l', 'Likes', 'लाइक', o => o.l || null],
-  ['c', 'Comments', 'कमेंट', o => o.c || null],
+  ['v', 'Views', 'व्यूज़', o => (o.n ? o.v : null)],
+  ['l', 'Likes', 'लाइक', o => (o.n ? o.l : null)],
+  ['c', 'Comments', 'कमेंट', o => (o.n ? o.c : null)],
+  ['vpp', 'Views per post', 'प्रति पोस्ट व्यूज़', o => div(o.v, o.n)],
+  ['lpp', 'Likes per post', 'प्रति पोस्ट लाइक', o => div(o.l, o.n)],
+  ['cpp', 'Comments per post', 'प्रति पोस्ट कमेंट', o => div(o.c, o.n), false, true],
 ];
 const GRAN = [['day', 'Day', 'दिन'], ['week', 'Week', 'हफ़्ता'], ['month', 'Month', 'महीना']];
 
@@ -560,9 +567,9 @@ function Periods({ M, m0 = 'v', embedded }) {
   const ref = useRef(null), ref2 = useRef(null);
   const [g, setG] = useState('day');
   const [mk, setMk] = useState(m0);
-  const [, en, hi, get, isCount] = PER_M.find(x => x[0] === mk) || PER_M[0];
+  const [, en, hi, get, isCount, small] = PER_M.find(x => x[0] === mk) || PER_M[0];
   const mname = lang === 'hi' ? hi : en;
-  const f = isCount ? (v => (v === null ? '–' : v.toLocaleString('en-US'))) : num;
+  const f = isCount ? (v => (v === null ? '–' : v.toLocaleString('en-US'))) : small ? (v => (v === null ? '–' : v.toLocaleString('en-US', { maximumFractionDigits: 1 }))) : num;
   const P = M.P;
   const per = useMemo(() => periodsOf(M, g, lang).map(p => {
     const agg = Object.fromEntries(M.names.map(n => [n, sumDays(M, n, p.days)]));
