@@ -40,6 +40,24 @@ def video_id(url: str) -> str | None:
     return m.group(1) if m else None
 
 
+class Fatal(RuntimeError):
+    """Quota used up, bad key, API not enabled: no point retrying."""
+
+
+def fetch_with_retry(ids: list[str], key: str, tries: int = 4) -> dict[str, str]:
+    """Network hiccups and Google's 5xx are retried (1, 2, 4 s); quota and key problems stop the check."""
+    import time
+    for n in range(tries):
+        try:
+            return fetch_shapes(ids, key)
+        except Fatal:
+            raise
+        except Exception:
+            if n == tries - 1:
+                raise
+            time.sleep(2 ** n)
+
+
 def fetch_shapes(ids: list[str], key: str) -> dict[str, str]:
     """{video id: 'v' | 'h'} for the ids YouTube returns. Raises RuntimeError with Google's reason on errors."""
     q = urllib.parse.urlencode({"part": "player", "id": ",".join(ids), "maxHeight": 1000, "key": key})
@@ -51,7 +69,8 @@ def fetch_shapes(ids: list[str], key: str) -> dict[str, str]:
             reason = json.load(e).get("error", {}).get("errors", [{}])[0].get("reason", "")
         except Exception:
             reason = ""
-        raise RuntimeError(f"YouTube API {e.code} {reason}".strip())
+        msg = f"YouTube API {e.code} {reason}".strip()
+        raise (Fatal(msg) if e.code in (400, 401, 403) else RuntimeError(msg))
     out = {}
     for it in data.get("items", []):
         p = it.get("player") or {}
@@ -91,7 +110,12 @@ def _run(key: str):
         def one(batch):
             if STATE["error"]:
                 return
-            got = fetch_shapes(batch, key)
+            try:
+                got = fetch_with_retry(batch, key)
+            except Fatal:
+                raise
+            except Exception:                                    # still failing after retries: leave these unchecked
+                return
             with SessionLocal() as db:
                 for vid in batch:
                     shape = got.get(vid, "x")                    # not returned: private, deleted or blocked

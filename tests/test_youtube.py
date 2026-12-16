@@ -191,7 +191,7 @@ def test_shorts_check(client, monkeypatch):
 
     # an API error (e.g. daily quota used up) stops the check and is reported
     def broken(ids, key):
-        raise RuntimeError("YouTube API 403 quotaExceeded")
+        raise SH.Fatal("YouTube API 403 quotaExceeded")
     monkeypatch.setattr(SH, "fetch_shapes", broken)
     client.post("/api/yt/upload", files={"file": ("t.xlsx", make_file({"Aaj Tak": [
         ("Aaj Tak (IN)", "https://www.youtube.com/watch?v=AAAAAAAAAA5", "x", 1, 0, 0, 20, "2026-11-06T05:00:00Z", 1)]}))})
@@ -199,4 +199,16 @@ def test_shorts_check(client, monkeypatch):
     SH.start(background=False)
     st = client.get("/api/yt/shapes").json()
     assert "quotaExceeded" in st["error"] and st["unchecked"] == 1
+    # a timeout is retried, not fatal
+    calls = []
+    def flaky(ids, key):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError("The read operation timed out")
+        return {"AAAAAAAAAA5": "v"}
+    monkeypatch.setattr(SH, "fetch_shapes", flaky)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    SH.start(background=False)
+    st = client.get("/api/yt/shapes").json()
+    assert st["error"] is None and st["unchecked"] == 0 and len(calls) == 2
     assert SH.video_id("https://youtu.be/N4pnAdZNejk") == "N4pnAdZNejk" and SH.video_id("https://www.youtube.com/shorts/N4pnAdZNejk") == "N4pnAdZNejk"
