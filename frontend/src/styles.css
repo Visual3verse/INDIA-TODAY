@@ -847,3 +847,18 @@ td.pickc { cursor: pointer; } td.pickc:hover { outline: 2px solid var(--ink); ou
 .sx .hx-name { font-size: 20px; font-weight: 900; color: var(--fc); }
 .sx .hx-card-h .vv { font-size: 12px; padding: 4px 12px; }
 .hx-n.per span { white-space: normal; overflow: visible; line-height: 1.2; min-height: 2.4em; font-size: 10.5px; }
+/* list controls: top N and order */
+.lc { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.lc-g { display: inline-flex; background: #F4F4F5; border-radius: 999px; padding: 2px; }
+.lc-g button { border: 0; background: none; font: inherit; font-size: 11px; font-weight: 800; color: var(--g700); padding: 3px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.lc-g button[aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.lc-more { font-size: 11px; color: var(--g500); margin-top: 6px; }
+.sx-bar.cut { border-top: 1px dashed var(--g300); padding-top: 4px; margin-top: 2px; }
+/* PNG download buttons */
+.png-b { border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11.5px; font-weight: 800; color: var(--g700); cursor: pointer; white-space: nowrap; }
+.png-b:hover { background: #111; color: #fff; border-color: #111; }
+.png-b.small { padding: 2px 9px; font-size: 11px; margin-left: auto; }
+.sx-h .png-b { order: 9; }
+.sx-h { position: relative; }
+.lc { align-items: center; width: 100%; }
+.sx-3 > div, .sx-col > .sx-mini { align-self: start; background: #fff; }

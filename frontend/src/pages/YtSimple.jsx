@@ -3,6 +3,18 @@ import { useLang } from '../i18n.jsx';
 import { tx } from '../components/Bits.jsx';
 import { FMT, FMTS, Periods, catTotals, dayLabel, num } from './YouTube.jsx';
 import { ViewVideos, useDrill } from './YtDrill.jsx';
+import { savePng } from '../components/Charts.jsx';
+
+/** ⤓ PNG for the panel (or list) the button sits in. Buttons and switches are left out of the picture. */
+function Png({ list }) {
+  const save = e => {
+    e.stopPropagation();
+    const node = list ? e.currentTarget.closest('.lc')?.parentElement : e.currentTarget.closest('.sx-panel, .hx, .fp-head');
+    const title = (node?.querySelector('h2, h3')?.textContent || 'chart').trim();
+    savePng(node, title);
+  };
+  return <button className={'png-b no-export' + (list ? ' small' : '')} onClick={save} title="Download as picture (PNG)">⤓ PNG</button>;
+}
 
 export const FINE_RANGE = { '0': [0, 0], '0-5s': [1, 5], '5-10s': [6, 10], '10-15s': [11, 15], '15-30s': [16, 30], '30-45s': [31, 45], '45-60s': [46, 60],
   '1-2m': [61, 120], '2-3m': [121, 180], '3-5m': [181, 300], '5-10m': [301, 600], '10-20m': [601, 1200], '20-30m': [1201, 1800], '30-60m': [1801, 3600], '60m+': [3601, null] };
@@ -48,16 +60,49 @@ function BigNumbers({ M, compact, drill, metrics }) {
   );
 }
 
+/** Show Top 5 / 10 / 15 / All and the order, for any list. keep(row) rows always stay visible (Aaj Tak). */
+export function useListCtl({ limit0 = 'all', order0 = 'desc', natural = false } = {}) {
+  const { lang } = useLang();
+  const [limit, setLimit] = useState(limit0);
+  const [order, setOrder] = useState(order0);
+  const orders = [...(natural ? [['natural', tx(lang, 'Length order', 'लंबाई के क्रम')]] : []),
+    ['desc', tx(lang, 'Most first', 'ज़्यादा पहले')], ['asc', tx(lang, 'Least first', 'कम पहले')], ['az', 'A–Z']];
+  const ctl = (
+    <div className="lc no-export" onClick={e => e.stopPropagation()}>
+      <div className="lc-g">{[5, 10, 15, 'all'].map(x => <button key={x} aria-pressed={limit === x} onClick={() => setLimit(x)}>{x === 'all' ? tx(lang, 'All', 'सभी') : tx(lang, `Top ${x}`, `टॉप ${x}`)}</button>)}</div>
+      <div className="lc-g">{orders.map(([k, l]) => <button key={k} aria-pressed={order === k} onClick={() => setOrder(k)}>{l}</button>)}</div>
+      <Png list />
+    </div>
+  );
+  /** rows: [{ name, v, ... }] in their natural order */
+  const apply = (rows, keep = () => false) => {
+    const ranked = [...rows].sort((a, b) => (b.v ?? -Infinity) - (a.v ?? -Infinity));
+    const top = limit === 'all' ? ranked : ranked.slice(0, limit);
+    const extra = limit === 'all' ? [] : ranked.slice(limit).filter(keep);
+    let pick = [...top, ...extra];
+    if (order === 'asc') pick = pick.sort((a, b) => (a.v ?? Infinity) - (b.v ?? Infinity));
+    else if (order === 'az') pick = pick.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    else if (order === 'natural') { const pos = new Map(rows.map((r, i) => [r, i])); pick = pick.sort((a, b) => pos.get(a) - pos.get(b)); }
+    return { rows: pick, cut: extra.length ? new Set(extra.map(r => r.name)) : new Set(), hidden: ranked.length - top.length };
+  };
+  return { ctl, apply, limit, order };
+}
+
 /** Every channel, sorted from most to least. */
-function SortedBars({ rows, P, color, limit, show = num, onPick }) {
-  const sorted = [...rows].filter(r => r.v !== null && r.v !== undefined).sort((a, b) => b.v - a.v);
+function SortedBars({ rows, P, color, limit, show = num, onPick, controls = true }) {
+  const { lang } = useLang();
+  const L = useListCtl();
+  const valid = [...rows].filter(r => r.v !== null && r.v !== undefined);
+  const res = L.apply(valid, r => r.name === P);
+  const sorted = valid.sort((a, b) => b.v - a.v);
   const max = Math.max(1, ...sorted.map(r => r.v));
-  const shown = limit ? sorted.slice(0, limit) : sorted;
-  if (limit && !shown.some(r => r.name === P)) { const us = sorted.find(r => r.name === P); if (us) shown.push(us); }
+  const shown = res.rows;
   return (
+    <>
+    {controls && L.ctl}
     <div className="sx-bars">
       {shown.map(r => (
-        <div key={r.name} className={'sx-bar' + (r.name === P ? ' us' : '') + (onPick ? ' pick' : '')} onClick={onPick ? () => onPick(r.name) : undefined}
+        <div key={r.name} className={'sx-bar' + (r.name === P ? ' us' : '') + (onPick ? ' pick' : '') + (res.cut.has(r.name) ? ' cut' : '')} onClick={onPick ? () => onPick(r.name) : undefined}
           title={onPick ? 'View videos' : undefined}>
           <span className="sx-bar-n">{r.name}</span>
           <span className="sx-bar-t"><i style={{ width: `${r.v / max * 100}%`, background: r.name === P ? 'var(--red)' : color }} /></span>
@@ -65,6 +110,8 @@ function SortedBars({ rows, P, color, limit, show = num, onPick }) {
         </div>
       ))}
     </div>
+    {res.hidden > 0 && <div className="lc-more">{tx(lang, `${res.hidden} more hidden`, `${res.hidden} और छिपे`)}{res.cut.size ? tx(lang, ' · Aaj Tak shown below the line', ' · आज तक रेखा के नीचे') : ''}</div>}
+    </>
   );
 }
 
@@ -76,12 +123,12 @@ export function FormatNumbers({ M }) {
   return (
     <>
       <section className="sx-panel" style={{ '--fc': FMT[f][2] }}>
-        <header className="sx-h"><h2>{tx(lang, `${P} · ${fName(f, lang)}`, `${P} · ${fName(f, lang)}`)}</h2>
+        <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)}`, `${P} · ${fName(f, lang)}`)}</h2>
           <span className="sx-sub">{dayLabel(M.start, lang)} – {dayLabel(M.end, lang, { day: 'numeric', month: 'short', year: 'numeric' })}</span></header>
         <BigNumbers M={M} drill={{ channel: P, fmt: f, title: `${P} · ${fName(f, lang)}` }} />
       </section>
       <section className="sx-panel">
-        <header className="sx-h"><h2>{tx(lang, `Every channel · ${fName(f, lang)}`, `हर चैनल · ${fName(f, lang)}`)}</h2>
+        <header className="sx-h"><Png /><h2>{tx(lang, `Every channel · ${fName(f, lang)}`, `हर चैनल · ${fName(f, lang)}`)}</h2>
           <span className="sx-sub">{tx(lang, 'Sorted from most to least · click a channel to see its videos', 'सबसे ज़्यादा से सबसे कम · वीडियो देखने के लिए चैनल पर क्लिक करें')}</span></header>
         <div className="sx-3">
           {METRICS(lang).map(([k, label, get, show]) => (
@@ -105,15 +152,18 @@ export function CategoryNumbers({ M, d, t0 }) {
   const C = useMemo(() => catTotals(d, M.names, f), [d, M.names, f]);
   const tn = Object.fromEntries((d.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
   const M5 = METRICS(lang), G = Object.fromEntries(M5.map(([k, , get]) => [k, get]));
-  const keys = Object.keys(C).filter(k => C[k][P].n).sort((a, b) => (G[by](C[b][P]) ?? 0) - (G[by](C[a][P]) ?? 0));
-  const max = k => Math.max(1e-9, ...keys.map(x => G[k](C[x][P]) ?? 0));
+  const LC = useListCtl();
+  const allKeys = Object.keys(C).filter(k => C[k][P].n);
+  const keys = LC.apply(allKeys.map(k => ({ k, name: tn[k] || k, v: G[by](C[k][P]) ?? 0 }))).rows.map(r => r.k);
+  const max = k => Math.max(1e-9, ...allKeys.map(x => G[k](C[x][P]) ?? 0));
   const sel = t && C[t] ? t : null;
   return (
     <>
       <section className="sx-panel">
-        <header className="sx-h"><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
+        <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
           <div className="sx-switch"><span>{tx(lang, 'Sort by', 'क्रम')}</span>{METRICS(lang).map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div></header>
         <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, 'Click a category to see every channel in it.', 'हर चैनल देखने के लिए कैटेगरी पर क्लिक करें।')}</div>
+        {LC.ctl}
         <div className="sx-cats">
           <div className="sx-cat sx-cat-h"><span>{tx(lang, 'Category', 'कैटेगरी')}</span>{METRICS(lang).map(([k, label]) => <span key={k}>{label}</span>)}</div>
           {keys.map(k => (
@@ -128,7 +178,7 @@ export function CategoryNumbers({ M, d, t0 }) {
       </section>
       {sel && (
         <section className="sx-panel" id="sx-cat-detail">
-          <header className="sx-h"><h2>{tn[sel]} · {fName(f, lang)}</h2><button className="sx-x" onClick={() => setT(null)}>✕</button></header>
+          <header className="sx-h"><Png /><h2>{tn[sel]} · {fName(f, lang)}</h2><button className="sx-x" onClick={() => setT(null)}>✕</button></header>
           <BigNumbers M={{ P, tot: { [P]: C[sel][P] } }} drill={{ channel: P, fmt: f, topic: sel, title: `${P} · ${tn[sel]} · ${fName(f, lang)}` }} />
           <div className="sx-3" style={{ marginTop: 14 }}>
             {METRICS(lang).map(([k, label, get, show]) => (
@@ -182,7 +232,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
           const M = Ms[f];
           return (
             <section key={f} className="sx-panel sx-col" style={{ '--fc': FMT[f][2] }}>
-              <header className="sx-h"><h2 style={{ color: FMT[f][2] }}>{fName(f, lang)}</h2><button className="sx-link" onClick={() => open(f)}>{tx(lang, 'Open →', 'खोलें →')}</button></header>
+              <header className="sx-h"><Png /><h2 style={{ color: FMT[f][2] }}>{fName(f, lang)}</h2><button className="sx-link" onClick={() => open(f)}>{tx(lang, 'Open →', 'खोलें →')}</button></header>
               {METRICS(lang).map(([k, label, get, show]) => (
                 <div key={k} className="sx-mini"><h3 className="sx-mh">{fName(f, lang)} · {label}</h3>
                   <SortedBars rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
@@ -198,7 +248,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
       <div className="sx-sub">{tx(lang, `Subscribers is the only number for the whole channel. Everything else is counted separately for Shorts, Long videos and Live. Hover a number to see it in full.`,
         `सब्सक्राइबर ही पूरे चैनल का आँकड़ा है। बाकी सब शॉर्ट्स, लंबे वीडियो और लाइव के लिए अलग गिना गया है। पूरा आँकड़ा देखने के लिए नंबर पर माउस ले जाएँ।`)}</div>
       <section className="sx-panel">
-        <header className="sx-h"><h2>{tx(lang, 'Subscribers · every channel', 'सब्सक्राइबर · हर चैनल')}</h2></header>
+        <header className="sx-h"><Png /><h2>{tx(lang, 'Subscribers · every channel', 'सब्सक्राइबर · हर चैनल')}</h2></header>
         <SortedBars rows={subs} P={P} color="#52525B" />
       </section>
     </div>
@@ -231,14 +281,20 @@ export function LengthNumbers({ M, d }) {
   const [sel, setSel] = useState(null);
   const L = useMemo(() => lengthCube(d, M.names, f), [d, M.names, f]);
   const M5 = METRICS(lang);
-  const groups = (d.length_groups || []).filter(b => M.names.some(n => L[n][b]?.n));
-  const max = Object.fromEntries(M5.map(([k, , get]) => [k, Math.max(1e-9, ...groups.map(b => get(L[P][b]) ?? 0))]));
+  const allGroups = (d.length_groups || []).filter(b => M.names.some(n => L[n][b]?.n));
+  const [lby, setLby] = useState('n');
+  const LG2 = useListCtl({ order0: 'natural', natural: true });
+  const lget = (M5.find(m => m[0] === lby) || M5[0])[2];
+  const groups = LG2.apply(allGroups.map(b => ({ k: b, name: lgName(b, lang), v: lget(L[P][b]) ?? 0 }))).rows.map(r => r.k);
+  const max = Object.fromEntries(M5.map(([k, , get]) => [k, Math.max(1e-9, ...allGroups.map(b => get(L[P][b]) ?? 0))]));
   const ourAll = groups.reduce((a, b) => a + (L[P][b]?.n || 0), 0) || 1;
   return (
     <>
       <section className="sx-panel">
-        <header className="sx-h"><h2>{tx(lang, `${P} · ${fName(f, lang)} by video length`, `${P} · लंबाई के हिसाब से ${fName(f, lang)}`)}</h2>
-          <span className="sx-sub">{tx(lang, 'Shortest first. Click a length to see every channel.', 'सबसे छोटे पहले। हर चैनल देखने के लिए लंबाई पर क्लिक करें।')}</span></header>
+        <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by video length`, `${P} · लंबाई के हिसाब से ${fName(f, lang)}`)}</h2>
+          <span className="sx-sub">{tx(lang, 'Click a length to see every channel.', 'हर चैनल देखने के लिए लंबाई पर क्लिक करें।')}</span></header>
+        <div className="sx-switch sx-sort no-export"><span>{tx(lang, 'Top / order by', 'टॉप / क्रम')}</span>{M5.map(([k, label]) => <button key={k} aria-pressed={lby === k} onClick={() => setLby(k)}>{label}</button>)}</div>
+        <div style={{ margin: '8px 0' }}>{LG2.ctl}</div>
         <div className="sx-cats sx-len">
           <div className="sx-cat sx-cat-h"><span>{tx(lang, 'Video length', 'वीडियो की लंबाई')}</span><span>{tx(lang, 'Share of our posts', 'हमारी पोस्ट में हिस्सा')}</span>{M5.map(([k, label]) => <span key={k}>{label}</span>)}</div>
           {groups.map(b => {
@@ -257,7 +313,7 @@ export function LengthNumbers({ M, d }) {
       </section>
       {sel && (
         <section className="sx-panel">
-          <header className="sx-h"><h2>{lgName(sel, lang)} · {fName(f, lang)}</h2><button className="sx-x" onClick={() => setSel(null)}>✕</button></header>
+          <header className="sx-h"><Png /><h2>{lgName(sel, lang)} · {fName(f, lang)}</h2><button className="sx-x" onClick={() => setSel(null)}>✕</button></header>
           <BigNumbers M={{ P, tot: { [P]: L[P][sel] || { n: 0, l: 0, c: 0 } } }} drill={{ channel: P, fmt: f, ...lenF(sel), extra: lgName(sel, lang), title: `${P} · ${lgName(sel, lang)} · ${fName(f, lang)}` }} />
           <div className="sx-3 sx-5" style={{ marginTop: 14 }}>
             {M5.map(([k, label, get, show]) => (
@@ -291,15 +347,22 @@ export function LengthTab({ Ms, d }) {
 /** Format switch for dashboard blocks. */
 function Pick({ f, setF }) {
   const { lang } = useLang();
-  return <div className="sx-switch">{FMTS.map(x => <button key={x} aria-pressed={f === x} onClick={() => setF(x)} style={f === x ? { background: FMT[x][2] } : null}>{fName(x, lang)}</button>)}</div>;
+  return <div className="sx-switch no-export">{FMTS.map(x => <button key={x} aria-pressed={f === x} onClick={() => setF(x)} style={f === x ? { background: FMT[x][2] } : null}>{fName(x, lang)}</button>)}</div>;
 }
 
 /** A full-width table of our numbers per row (category or length), with bars. */
-function OurTable({ rows, label, f, onRow, onVideos }) {
+function OurTable({ rows: rows0, label, f, onRow, onVideos, natural }) {
   const { lang } = useLang();
   const M5 = METRICS(lang);
-  const max = Object.fromEntries(M5.map(([k, , get]) => [k, Math.max(1e-9, ...rows.map(r => get(r.o) ?? 0))]));
+  const [by, setBy] = useState('n');
+  const LC = useListCtl({ order0: natural ? 'natural' : 'desc', natural });
+  const bget = (M5.find(m => m[0] === by) || M5[0])[2];
+  const rows = LC.apply(rows0.map(r => ({ ...r, v: bget(r.o) ?? 0 }))).rows;
+  const max = Object.fromEntries(M5.map(([k, , get]) => [k, Math.max(1e-9, ...rows0.map(r => get(r.o) ?? 0))]));
   return (
+    <>
+    <div className="sx-switch sx-sort no-export"><span>{tx(lang, 'Top / order by', 'टॉप / क्रम')}</span>{M5.map(([k, l]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{l}</button>)}</div>
+    <div style={{ margin: '8px 0' }}>{LC.ctl}</div>
     <div className="sx-cats">
       <div className="sx-cat sx-cat-h"><span>{label}</span>{M5.map(([k, l]) => <span key={k}>{l}</span>)}</div>
       {rows.map(r => (
@@ -309,6 +372,7 @@ function OurTable({ rows, label, f, onRow, onVideos }) {
         </div>
       ))}
     </div>
+    </>
   );
 }
 
@@ -322,15 +386,17 @@ function DashCategories({ Ms, d, open }) {
   const tn = Object.fromEntries((d.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
   const MS = METRICS(lang).filter(([k]) => k !== 'vpd');
   const [, byLabel, get, show] = MS.find(m => m[0] === by) || MS[0];
-  const rows = Object.keys(C).filter(k => C[k][P].n).map(k => ({ k, name: tn[k] || k, o: C[k][P], v: get(C[k][P]) ?? 0 }))
-    .sort((a, b) => b.v - a.v);
-  const max = Math.max(1e-9, ...rows.map(r => r.v));
+  const LC = useListCtl();
+  const all = Object.keys(C).filter(k => C[k][P].n).map(k => ({ k, name: tn[k] || k, o: C[k][P], v: get(C[k][P]) ?? 0 }));
+  const rows = LC.apply(all).rows;
+  const max = Math.max(1e-9, ...all.map(r => r.v));
   const total = rows.reduce((a, r) => a + (r.o.n || 0), 0) || 1;
   return (
     <section className="sx-panel">
-      <header className="sx-h"><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
+      <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
         <div className="row" style={{ gap: 8 }}><Pick f={f} setF={setF} /><button className="sx-link" onClick={() => open(f, 'categories')}>{tx(lang, 'Open →', 'खोलें →')}</button></div></header>
-      <div className="sx-switch sx-sort"><span>{tx(lang, 'Sort by', 'क्रम')}</span>{MS.map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div>
+      <div className="sx-switch sx-sort no-export"><span>{tx(lang, 'Sort by', 'क्रम')}</span>{MS.map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div>
+      <div style={{ marginTop: 8 }}>{LC.ctl}</div>
       <div className="sx-sub" style={{ margin: '8px 0 10px' }}>{tx(lang, `Sorted by ${byLabel.toLowerCase()}, most first. Click a category for every channel; “Videos ›” lists our videos in it.`,
         `${byLabel} के हिसाब से, सबसे ज़्यादा पहले। हर चैनल के लिए कैटेगरी पर क्लिक करें; “वीडियो ›” उसमें हमारे वीडियो दिखाता है।`)}</div>
       <div className="cg">
@@ -365,10 +431,10 @@ export function DashLengths({ Ms, d, open }) {
   const rows = (d.length_groups || []).filter(b => L[b]?.n).map(b => ({ k: b, name: lgName(b, lang), o: L[b] }));
   return (
     <section className="sx-panel">
-      <header className="sx-h"><h2>{tx(lang, `${P} · ${fName(f, lang)} by video length`, `${P} · लंबाई के हिसाब से ${fName(f, lang)}`)}</h2>
+      <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by video length`, `${P} · लंबाई के हिसाब से ${fName(f, lang)}`)}</h2>
         <div className="row" style={{ gap: 8 }}><Pick f={f} setF={setF} /><button className="sx-link" onClick={() => open('length')}>{tx(lang, 'Open →', 'खोलें →')}</button></div></header>
       <div className="sx-sub" style={{ marginBottom: 6 }}>{tx(lang, 'Shortest first: seconds, then minutes. Click a length to compare every channel.', 'सबसे छोटे पहले: सेकंड, फिर मिनट। हर चैनल की तुलना के लिए लंबाई पर क्लिक करें।')}</div>
-      <OurTable rows={rows} label={tx(lang, 'Video length', 'वीडियो की लंबाई')} f={f} onRow={() => open('length')}
+      <OurTable natural rows={rows} label={tx(lang, 'Video length', 'वीडियो की लंबाई')} f={f} onRow={() => open('length')}
         onVideos={b => drill({ channel: P, fmt: f, ...lenF(b), extra: lgName(b, lang), title: `${P} · ${lgName(b, lang)} · ${fName(f, lang)}` })} />
     </section>
   );
@@ -417,7 +483,7 @@ export function DailyTab({ Ms }) {
       </div>
 
       <section className="sx-panel">
-        <header className="sx-h">
+        <header className="sx-h"><Png />
           <h2>{C} · {fName(f, lang)} · {tx(lang, 'day by day', 'दिन-ब-दिन')}</h2>
           <div className="row" style={{ gap: 8, alignItems: 'center' }}>
             <span className="sx-sub">{tx(lang, 'Channel', 'चैनल')}</span>
@@ -456,6 +522,22 @@ export function DailyTab({ Ms }) {
   );
 }
 
+/** Our views per category or length: Top N, order, click for videos. */
+function MiniList({ rows: rows0, natural, P, f }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const LC = useListCtl({ order0: natural ? 'natural' : 'desc', natural });
+  const rows = LC.apply(rows0).rows;
+  const max = Math.max(1, ...rows0.map(r => r.v));
+  return (
+    <>{LC.ctl}<div className="sx-bars">{rows.map(r => (
+      <div key={r.k} className="sx-bar pick" onClick={() => drill({ channel: P, fmt: f, ...r.f, title: `${P} · ${r.name} · ${fName(f, lang)}`, extra: r.extra })}>
+        <span className="sx-bar-n">{r.name}</span><span className="sx-bar-t"><i style={{ width: `${r.v / max * 100}%`, background: FMT[f][2] }} /></span>
+        <span className="sx-bar-v" title={full(r.v)}>{num(r.v)}</span></div>
+    ))}</div></>
+  );
+}
+
 /* ---------------- views: one place for views, views per post and per day ---------------- */
 
 export function ViewsNumbers({ M, d }) {
@@ -473,25 +555,15 @@ export function ViewsNumbers({ M, d }) {
   const cats = Object.keys(C).filter(k => C[k][P].n).sort((a, b) => C[b][P].v - C[a][P].v);
   const L = useMemo(() => lengthCube(d, M.names, f), [d, M.names, f]);
   const lens = (d.length_groups || []).filter(b => L[P][b]?.n);
-  const mini = (rows, key) => {
-    const max = Math.max(1, ...rows.map(r => r.v));
-    return (
-      <div className="sx-bars">{rows.map(r => (
-        <div key={r.k} className="sx-bar pick" onClick={() => drill({ channel: P, fmt: f, ...r.f, title: `${P} · ${r.name} · ${fName(f, lang)}`, extra: r.extra })}>
-          <span className="sx-bar-n">{r.name}</span><span className="sx-bar-t"><i style={{ width: `${r.v / max * 100}%`, background: FMT[f][2] }} /></span>
-          <span className="sx-bar-v" title={full(r.v)}>{num(r.v)}</span></div>
-      ))}</div>
-    );
-  };
   return (
     <>
       <section className="sx-panel" style={{ '--fc': FMT[f][2] }}>
-        <header className="sx-h"><h2>{P} · {fName(f, lang)} · {tx(lang, 'views', 'व्यूज़')}</h2>
+        <header className="sx-h"><Png /><h2>{P} · {fName(f, lang)} · {tx(lang, 'views', 'व्यूज़')}</h2>
           <span className="sx-sub">{tx(lang, `${DAYS} days · ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}`, `${DAYS} दिन · ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}`)}</span></header>
         <BigNumbers M={M} metrics={VM} drill={{ channel: P, fmt: f, title: `${P} · ${fName(f, lang)}` }} />
       </section>
       <section className="sx-panel">
-        <header className="sx-h"><h2>{tx(lang, `Every channel · ${fName(f, lang)} views`, `हर चैनल · ${fName(f, lang)} व्यूज़`)}</h2>
+        <header className="sx-h"><Png /><h2>{tx(lang, `Every channel · ${fName(f, lang)} views`, `हर चैनल · ${fName(f, lang)} व्यूज़`)}</h2>
           <span className="sx-sub">{tx(lang, 'Sorted from most to least · click a channel to see its videos', 'सबसे ज़्यादा से सबसे कम · वीडियो देखने के लिए चैनल पर क्लिक करें')}</span></header>
         <div className="sx-3 sx-4">
           {VM.map(([k, label, get, show]) => (
@@ -503,12 +575,12 @@ export function ViewsNumbers({ M, d }) {
       </section>
       <div className="sx-cols two">
         <section className="sx-panel">
-          <header className="sx-h"><h2>{tx(lang, 'Our views by category', 'कैटेगरी के हिसाब से हमारे व्यूज़')}</h2></header>
-          {mini(cats.map(k => ({ k, name: tn[k] || k, v: C[k][P].v, f: { topic: k } })))}
+          <header className="sx-h"><Png /><h2>{tx(lang, 'Our views by category', 'कैटेगरी के हिसाब से हमारे व्यूज़')}</h2></header>
+          <MiniList P={P} f={f} rows={cats.map(k => ({ k, name: tn[k] || k, v: C[k][P].v, f: { topic: k } }))} />
         </section>
         <section className="sx-panel">
-          <header className="sx-h"><h2>{tx(lang, 'Our views by video length', 'लंबाई के हिसाब से हमारे व्यूज़')}</h2></header>
-          {mini(lens.map(b => ({ k: b, name: lgName(b, lang), v: L[P][b].v, f: lenF(b), extra: lgName(b, lang) })))}
+          <header className="sx-h"><Png /><h2>{tx(lang, 'Our views by video length', 'लंबाई के हिसाब से हमारे व्यूज़')}</h2></header>
+          <MiniList natural P={P} f={f} rows={lens.map(b => ({ k: b, name: lgName(b, lang), v: L[P][b].v, f: lenF(b), extra: lgName(b, lang) }))} />
         </section>
       </div>
       <h3 style={{ margin: '6px 0 10px' }}>{tx(lang, `Views day by day · every channel · ${fName(f, lang)}`, `दिन-ब-दिन व्यूज़ · हर चैनल · ${fName(f, lang)}`)}</h3>
