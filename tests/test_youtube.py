@@ -40,6 +40,16 @@ def client():
         yield c
 
 
+def test_topics():
+    from app.topics import topic_of
+    assert topic_of("Aaj Tak LIVE TV: Kulgam Terrorist Attack | UP Election") == "bulletin"
+    assert topic_of("IPL में 2 नई टीमों की एंट्री") == "sports"
+    assert topic_of("Delimitation Bill: सरकार ने संसद में पेश किया परिसीमन बिल") == "politics"
+    assert topic_of("Mumbai: मुंबई में बड़ा हादसा, आपस में टकराईं कई गाड़ियां") == "accident"
+    assert topic_of("Iran America War Update") == "world"
+    assert topic_of("asdf qwer") == "other"
+
+
 def test_rules():
     from app.youtube import length_bucket
     assert [length_bucket(x) for x in (0, 1, 300, 301, 600, 1200, 3600, 3601)] == ["0", "0-5", "0-5", "5-10", "5-10", "10-20", "20-60", "60+"]
@@ -75,7 +85,7 @@ def test_upload_and_analysis(client):
 
     d = client.get("/api/yt/data").json()
     assert d["start"] == "2026-11-01" and d["end"] == "2026-11-03"
-    days = {(c, day, f): (n, v) for c, day, f, n, v, l, cm in d["days"]}
+    days = {(c, day, f): (n, v) for c, day, f, t, n, v, l, cm, mx in d["days"]}
     assert days[("Aaj Tak", "2026-11-01", "live")] == (1, 1000)          # 23:02 IST, still 1 Nov
     assert days[("Aaj Tak", "2026-11-02", "short")] == (1, 300)          # 01:30 IST moves to 2 Nov
     hours = {(c, w, h): n for c, w, h, n, v, a in d["hours"]}
@@ -83,13 +93,17 @@ def test_upload_and_analysis(client):
     ch = {c["name"]: c for c in d["channels"]}
     assert ch["Aaj Tak"]["subscribers"] == 75700000 and ch["Aaj Tak"]["median"]["all"] == 500
     assert ch["ABP News"]["hits_100k"] == 0
+    tp = {(c, t): (n, v, mx) for c, t, n, v, lk, cm, med, mx in d["topics"]}
+    assert tp[("Aaj Tak", "bulletin")] == (1, 1000, 1000)                # "LIVE TV"
+    assert ("Aaj Tak", "other") in tp and d["topic_names"][0][0] == "bulletin"
+    assert all(len(r) == 9 for r in d["days"])                          # … videos, views, likes, comments, top video views
     assert d["buckets"] == ["0", "0-5", "5-10", "10-20", "20-60", "60+"]
     dur = {(c, b): (n, v) for c, b, n, v, *_ in d["durations"]}
     assert dur[("Aaj Tak", "0")] == (1, 1000) and dur[("Aaj Tak", "0-5")] == (1, 300) and dur[("Aaj Tak", "5-10")] == (1, 500)
     assert dur[("ABP News", "0-5")] == (2, 2100)
 
     part = client.get("/api/yt/data?start=2026-11-02&end=2026-11-02").json()
-    assert {(c, f) for c, day, f, *_ in part["days"]} == {("Aaj Tak", "short"), ("ABP News", "short")}
+    assert {(c, f) for c, day, f, t, *_ in part["days"]} == {("Aaj Tak", "short"), ("ABP News", "short")}
 
     top = client.get("/api/yt/top?channel=Aaj Tak&limit=2").json()
     assert [v["url"] for v in top] == ["https://y/a1", "https://y/a3"]
@@ -100,7 +114,7 @@ def test_upload_and_analysis(client):
     j2 = client.post("/api/yt/upload", files={"file": ("yt2.xlsx", f2)}).json()
     assert j2["replaced"] == 1
     d2 = client.get("/api/yt/data").json()
-    days2 = {(c, day, f): (n, v) for c, day, f, n, v, l, cm in d2["days"]}
+    days2 = {(c, day, f): (n, v) for c, day, f, t, n, v, l, cm, mx in d2["days"]}
     assert days2[("Aaj Tak", "2026-11-01", "live")] == (1, 5000)
     ups = client.get("/api/yt/uploads").json()
     assert [u["stored"] for u in ups] == [1, 4]

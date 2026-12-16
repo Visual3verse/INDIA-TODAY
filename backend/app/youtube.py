@@ -14,11 +14,12 @@ from datetime import date, datetime, timedelta
 
 import openpyxl
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import case, delete, func, insert, select
+from sqlalchemy import case, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from .db import get_db
 from .models import YtUpload, YtVideo
+from .topics import TOPIC_NAMES, topic_of
 
 router = APIRouter(prefix="/api/yt")
 IST = timedelta(hours=5, minutes=30)
@@ -109,7 +110,7 @@ def read_file(fileobj) -> tuple[list[dict], list[str]]:
             videos[str(url).strip()[:255]] = dict(
                 channel=channel_name(g(r, "Property"), ws.title), url=str(url).strip()[:255], title=title,
                 published=when, day=local.date(), hour=local.hour, weekday=local.weekday(),
-                fmt=video_format(length, title), length_s=length, views=to_int(g(r, "Total Video Views")),
+                fmt=video_format(length, title), topic=topic_of(title), length_s=length, views=to_int(g(r, "Total Video Views")),
                 likes=to_int(g(r, "Likes")), comments=to_int(g(r, "Comments")),
                 subscribers=to_int(g(r, "Audience")) or None)
     wb.close()
@@ -180,6 +181,17 @@ def delete_upload(uid: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+def ensure_topics(db: Session):
+    """Videos stored before topics existed (or after the rules changed and topics were cleared) get theirs now."""
+    while True:
+        rows = db.execute(select(YtVideo.id, YtVideo.title).where(YtVideo.topic.is_(None)).limit(20000)).all()
+        if not rows:
+            return
+        db.execute(update(YtVideo), [{"id": i, "topic": topic_of(t)} for i, t in rows])
+        db.commit()
+        _cache.clear()
+
+
 def span(db: Session, start: str | None, end: str | None) -> tuple[date, date] | None:
     lo, hi = db.execute(select(func.min(YtVideo.day), func.max(YtVideo.day))).one()
     if not lo:
@@ -192,6 +204,7 @@ def span(db: Session, start: str | None, end: str | None) -> tuple[date, date] |
 @router.get("/data")
 def data(start: str | None = None, end: str | None = None, db: Session = Depends(get_db)):
     """Per channel: totals of its own videos; and per channel × day × format, × weekday × hour."""
+    ensure_topics(db)
     rng = span(db, start, end)
     if not rng:
         return {"empty": True}
@@ -201,9 +214,11 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
     s, e = rng
     inr = (YtVideo.day >= s) & (YtVideo.day <= e)
     days_all = [d for (d,) in db.execute(select(YtVideo.day).distinct().order_by(YtVideo.day))]
-    days = [[c, d.isoformat(), f, n, int(v or 0), int(l or 0), int(cm or 0)] for c, d, f, n, v, l, cm in db.execute(
-        select(YtVideo.channel, YtVideo.day, YtVideo.fmt, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
-               func.sum(YtVideo.comments)).where(inr).group_by(YtVideo.channel, YtVideo.day, YtVideo.fmt))]
+    # channel × day × format × topic: videos, views, likes, comments, top video's views
+    days = [[c, d.isoformat(), f, t, n, int(v or 0), int(l or 0), int(cm or 0), int(mx or 0)] for c, d, f, t, n, v, l, cm, mx in db.execute(
+        select(YtVideo.channel, YtVideo.day, YtVideo.fmt, YtVideo.topic, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
+               func.sum(YtVideo.comments), func.max(YtVideo.views)).where(inr)
+        .group_by(YtVideo.channel, YtVideo.day, YtVideo.fmt, YtVideo.topic))]
     hours = [[c, w, h, n, int(v or 0), int(a or 0)] for c, w, h, n, v, a in db.execute(
         select(YtVideo.channel, YtVideo.weekday, YtVideo.hour, func.count(), func.sum(YtVideo.views),
                func.sum(YtVideo.likes + YtVideo.comments))
@@ -216,26 +231,30 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
         chan[c] = {"name": c, "subscribers": smax, "subscribers_start": smin, "hits_100k": int(h100 or 0), "hits_1m": int(h1m or 0)}
     views = defaultdict(list)
     dur = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, length bucket) -> videos, views, likes, comments, [views]
-    for c, f, v, ln, lk, cm in db.execute(select(YtVideo.channel, YtVideo.fmt, YtVideo.views, YtVideo.length_s,
-                                                 YtVideo.likes, YtVideo.comments).where(inr)):
+    top = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, topic) -> the same
+    for c, f, v, ln, lk, cm, tp in db.execute(select(YtVideo.channel, YtVideo.fmt, YtVideo.views, YtVideo.length_s,
+                                                     YtVideo.likes, YtVideo.comments, YtVideo.topic).where(inr)):
         views[(c, f)].append(v)
         views[(c, "all")].append(v)
-        o = dur[(c, length_bucket(ln))]
-        o[0] += 1; o[1] += v; o[2] += lk; o[3] += cm; o[4].append(v)
+        for o in (dur[(c, length_bucket(ln))], top[(c, tp or "other")]):
+            o[0] += 1; o[1] += v; o[2] += lk; o[3] += cm; o[4].append(v)
     for (c, f), vs in views.items():
         chan[c].setdefault("median", {})[f] = statistics.median(vs)
     durations = [[c, b, n, v, lk, cm, statistics.median(vs)] for (c, b), (n, v, lk, cm, vs) in sorted(dur.items())]
+    topics = [[c, t, n, v, lk, cm, statistics.median(vs), max(vs)] for (c, t), (n, v, lk, cm, vs) in sorted(top.items())]
     out = {"empty": False, "start": s.isoformat(), "end": e.isoformat(), "days_available": [d.isoformat() for d in days_all],
            "channels": sorted(chan.values(), key=lambda x: x["name"]), "days": days, "hours": hours,
-           "durations": durations, "buckets": [b for b, _ in BUCKETS]}
+           "durations": durations, "buckets": [b for b, _ in BUCKETS],
+           "topics": topics, "topic_names": TOPIC_NAMES}
     _cache.clear()
     _cache[key] = out
     return out
 
 
 @router.get("/top")
-def top(start: str | None = None, end: str | None = None, channel: str = "", fmt: str = "", limit: int = 10,
-        db: Session = Depends(get_db)):
+def top(start: str | None = None, end: str | None = None, channel: str = "", fmt: str = "", topic: str = "",
+        limit: int = 10, db: Session = Depends(get_db)):
+    ensure_topics(db)
     rng = span(db, start, end)
     if not rng:
         return []
@@ -244,6 +263,8 @@ def top(start: str | None = None, end: str | None = None, channel: str = "", fmt
         q = q.where(YtVideo.channel == channel)
     if fmt in ("short", "video", "live"):
         q = q.where(YtVideo.fmt == fmt)
-    q = q.order_by(YtVideo.views.desc()).limit(max(1, min(limit, 100)))
+    if topic:
+        q = q.where(YtVideo.topic == topic)
+    rows = db.scalars(q.order_by(YtVideo.views.desc()).limit(max(1, min(limit, 100)))).all()
     return [{"channel": v.channel, "title": v.title, "url": v.url, "day": v.day.isoformat(), "hour": v.hour, "fmt": v.fmt,
-             "length_s": v.length_s, "views": v.views, "likes": v.likes, "comments": v.comments} for v in db.scalars(q)]
+             "length_s": v.length_s, "views": v.views, "likes": v.likes, "comments": v.comments, "topic": v.topic} for v in rows]

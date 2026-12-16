@@ -71,7 +71,10 @@ The app opens on **YouTube analysis**. The Shareablee conversion pages (Upload &
 - **Upload data:** the YouTube content Excel file, one sheet per channel, one row per video (needs Property, Link to post, Total Video Views, Date Published (UTC)). A newer file updates videos already stored (matched by link). A 68 MB file with about 144,000 videos takes about a minute.
 - All days and hours are in **IST** (the file's UTC time + 5:30).
 - **Actions** = likes + comments. Channels are compared, never added together.
-- Tabs: where we stand (13 measures, our rank, gap to #1); day by day (calendar of our daily rank, daily line vs a rival and the typical rival); week by week (7-day blocks); Shorts · Videos · Live; video length (0 = no length/live, 0–5, 5–10, 10–20, 20–60, 60+ min); best time to post (IST); top videos.
+- Our channel is always **Aaj Tak**; every other channel in the file is a competitor.
+- Tabs: where we stand (13 measures, our rank, gap to #1; click a box to open it day/week/month wise); **Day · Week · Month** (videos posted, views, top video views, likes, comments, actions, views and actions per video, for every channel, with our rank in each period and a calendar of our daily rank); **Categories**; Shorts · Videos · Live; video length (0 = no length/live, 0–5, 5–10, 10–20, 20–60, 60+ min); best time to post (IST); top videos.
+- **Categories** come from words in each video title (Hindi and English, rules in `backend/app/topics.py`, about 94% of titles match one): politics, live bulletins, religion, crime, world, sports, viral, entertainment, accidents, defence, weather, business, health, tech, other. Each category card shows our total views, videos, likes, comments and actions with our rank; one click opens the category: where we stand, totals for every channel, day/week/month and top videos. Topics are worked out once per video when it is stored.
+- **Middle video's views (median):** line up a channel's videos from most to least viewed and take the one in the middle; one viral video does not move it.
 - Shorts: up to 60 s, or up to 3 min tagged #shorts. Live: no length, or 20 min+ with LIVE in the title.
 
 ## Scoreboard (Shareablee, hidden for now)
