@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useLang } from '../i18n.jsx';
 import { tx } from '../components/Bits.jsx';
 import { FMT, FMTS, Periods, catTotals, dayLabel, num } from './YouTube.jsx';
 import { ViewVideos, useDrill } from './YtDrill.jsx';
 import { savePng } from '../components/Charts.jsx';
 import { DashTypes } from './YtKinds.jsx';
+import { TableBtn, downloadCsv } from './YtTable.jsx';
 
 /** ⤓ PNG for the panel (or list) the button sits in. Buttons and switches are left out of the picture. */
 function Png({ list }) {
@@ -32,15 +34,17 @@ const dec = v => (v === null || v === undefined ? '–' : v.toLocaleString('en-U
 /** Days in the selected period (set by the page before it draws), for the per-day numbers. */
 let DAYS = 30;
 export const setPeriodDays = n => { DAYS = Math.max(1, n || 1); };
-export const METRICS = lang => [
+/** The numbers, in this order everywhere. withDay adds views per day. */
+export const METRICS = (lang, withDay = false) => [
   ['n', tx(lang, 'Posts', 'पोस्ट'), o => (o?.n ? o.n : null), num],
   ['v', tx(lang, 'Views', 'व्यूज़'), o => (o?.n ? o.v : null), num],
   ['l', tx(lang, 'Likes', 'लाइक'), o => (o?.n ? o.l : null), num],
   ['c', tx(lang, 'Comments', 'कमेंट'), o => (o?.n ? o.c : null), num],
+  ['a', tx(lang, 'Likes + Comments', 'लाइक + कमेंट'), o => (o?.n ? o.l + o.c : null), num],
   ['vpp', tx(lang, 'Views per post', 'प्रति पोस्ट व्यूज़'), o => (o ? per(o.v, o.n) : null), num],
   ['lpp', tx(lang, 'Likes per post', 'प्रति पोस्ट लाइक'), o => (o ? per(o.l, o.n) : null), dec],
   ['cpp', tx(lang, 'Comments per post', 'प्रति पोस्ट कमेंट'), o => (o ? per(o.c, o.n) : null), dec],
-  ['vpd', tx(lang, 'Views per day', 'प्रति दिन व्यूज़'), o => (o?.n ? o.v / DAYS : null), num],
+  ...(withDay ? [['vpd', tx(lang, 'Views per day', 'प्रति दिन व्यूज़'), o => (o?.n ? o.v / DAYS : null), num]] : []),
 ];
 const PERK = new Set(['vpp', 'lpp', 'cpp', 'vpd', 'ppd']);
 const exact = (k, v) => (k === 'lpp' || k === 'cpp' || k === 'ppd' ? dec(v) : full(v));
@@ -51,8 +55,8 @@ function BigNumbers({ M, compact, drill, metrics }) {
   const o = M.tot[M.P];
   return (
     <>
-    <div className={'sx-big' + (compact ? ' compact' : '')}>
-      {(metrics || METRICS(lang)).filter(([k]) => !compact || k !== 'vpd').map(([k, label, get, show]) => (
+    <div className={'sx-big' + (compact ? ' compact' : '') + (!compact && !metrics ? ' nine' : '')}>
+      {(metrics || METRICS(lang, !compact)).map(([k, label, get, show]) => (
         <div key={k} className={PERK.has(k) ? 'per' : ''}><span>{compact ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{compact || PERK.has(k) ? show(get(o)) : full(get(o))}</b></div>
       ))}
     </div>
@@ -62,7 +66,7 @@ function BigNumbers({ M, compact, drill, metrics }) {
 }
 
 /** Show Top 5 / 10 / 15 / All and the order, for any list. keep(row) rows always stay visible (Aaj Tak). */
-export function useListCtl({ limit0 = 'all', order0 = 'desc', natural = false } = {}) {
+export function useListCtl({ limit0 = 'all', order0 = 'desc', natural = false, tableOf } = {}) {
   const { lang } = useLang();
   const [limit, setLimit] = useState(limit0);
   const [order, setOrder] = useState(order0);
@@ -72,6 +76,7 @@ export function useListCtl({ limit0 = 'all', order0 = 'desc', natural = false } 
     <div className="lc no-export" onClick={e => e.stopPropagation()}>
       <div className="lc-g">{[5, 10, 15, 'all'].map(x => <button key={x} aria-pressed={limit === x} onClick={() => setLimit(x)}>{x === 'all' ? tx(lang, 'All', 'सभी') : tx(lang, `Top ${x}`, `टॉप ${x}`)}</button>)}</div>
       <div className="lc-g">{orders.map(([k, l]) => <button key={k} aria-pressed={order === k} onClick={() => setOrder(k)}>{l}</button>)}</div>
+      {tableOf && <ListTable tableOf={tableOf} />}
       <Png list />
     </div>
   );
@@ -88,10 +93,19 @@ export function useListCtl({ limit0 = 'all', order0 = 'desc', natural = false } 
   return { ctl, apply, limit, order };
 }
 
-/** Every channel, sorted from most to least. */
-function SortedBars({ rows, P, color, limit, show = num, onPick, controls = true }) {
+/** ⊞ Table for a sorted list: channel and exact value, most first. */
+function ListTable({ tableOf }) {
   const { lang } = useLang();
-  const L = useListCtl();
+  const { title, rows } = tableOf();
+  const r = [...rows].filter(x => x.v !== null && x.v !== undefined).sort((a, b) => b.v - a.v).map((x, i) => ({ i: i + 1, name: x.name, v: x.v }));
+  return <TableBtn title={title || 'list'} rows={r} highlight={x => x.name === 'Aaj Tak'}
+    columns={[{ k: 'i', label: '#' }, { k: 'name', label: tx(lang, 'Channel', 'चैनल'), num: false }, { k: 'v', label: title || tx(lang, 'Value', 'मान') }]} />;
+}
+
+/** Every channel, sorted from most to least. */
+function SortedBars({ rows, P, color, limit, show = num, onPick, controls = true, title }) {
+  const { lang } = useLang();
+  const L = useListCtl({ tableOf: () => ({ title, rows }) });
   const valid = [...rows].filter(r => r.v !== null && r.v !== undefined);
   const res = L.apply(valid, r => r.name === P);
   const sorted = valid.sort((a, b) => b.v - a.v);
@@ -115,6 +129,40 @@ function SortedBars({ rows, P, color, limit, show = num, onPick, controls = true
   );
 }
 
+/** Every channel in one format: channel names on the left, every number on the right. Click a header to sort. */
+export function ChannelTable({ M, title, rowsOf }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const f = M.fmt, P = M.P;
+  const ms = METRICS(lang, true);
+  const [by, setBy] = useState('n');
+  const get = (ms.find(m => m[0] === by) || ms[0])[2];
+  const data = rowsOf ? rowsOf() : M.names.map(n => ({ name: n, o: M.tot[n] }));
+  const order = [...data].sort((a, b) => (get(b.o) ?? -1) - (get(a.o) ?? -1));
+  const max = Object.fromEntries(ms.map(([k, , g]) => [k, Math.max(...data.map(r => g(r.o) ?? -Infinity))]));
+  const csvRows = order.map(r => Object.fromEntries([['name', r.name], ...ms.map(([k, , g]) => [k, g(r.o)])]));
+  const cols = [{ k: 'name', label: tx(lang, 'Channel', 'चैनल'), num: false }, ...ms.map(([k, label]) => ({ k, label }))];
+  return (
+    <section className="sx-panel">
+      <header className="sx-h"><h2>{title || tx(lang, `Every channel · ${fName(f, lang)}`, `हर चैनल · ${fName(f, lang)}`)}</h2>
+        <div className="row no-export" style={{ gap: 8 }}>
+          <button className="png-b" onClick={() => downloadCsv(title || `every channel ${FMT[f][0]}`, cols, csvRows)}>⤓ CSV</button><Png /></div></header>
+      <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, 'Click a column title to sort; the highest number in each column is green; click a channel to see its videos.', 'क्रम के लिए कॉलम शीर्षक पर क्लिक करें; हर कॉलम का सबसे बड़ा आँकड़ा हरा; वीडियो के लिए चैनल पर क्लिक करें।')}</div>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="ct">
+          <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{ms.map(([k, label]) => <th key={k} className={'n sortable' + (by === k ? ' on' : '')} onClick={() => setBy(k)}>{label}{by === k ? ' ↓' : ''}</th>)}</tr></thead>
+          <tbody>{order.map(r => (
+            <tr key={r.name} className={r.name === P ? 'ours' : ''}>
+              <td className="ct-n" onClick={() => drill({ channel: r.name, fmt: f, ...(r.f || {}), title: `${r.name} · ${fName(f, lang)}` })}><b>{r.name}</b> <span className="vv-arrow">›</span></td>
+              {ms.map(([k, , g, show]) => { const v = g(r.o); return <td key={k} className={'n' + (v !== null && v === max[k] ? ' top-c' : '') + (by === k ? ' on' : '')} title={exact(k, v)}>{k === 'n' ? full(v) : show(v)}</td>; })}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /** Posts, Likes and Comments for every channel in one format: three sorted lists. */
 export function FormatNumbers({ M }) {
   const { lang } = useLang();
@@ -127,13 +175,14 @@ export function FormatNumbers({ M }) {
           <span className="sx-sub">{dayLabel(M.start, lang)} – {dayLabel(M.end, lang, { day: 'numeric', month: 'short', year: 'numeric' })}</span></header>
         <BigNumbers M={M} drill={{ channel: P, fmt: f, title: `${P} · ${fName(f, lang)}` }} />
       </section>
+      <ChannelTable M={M} />
       <section className="sx-panel">
-        <header className="sx-h"><Png /><h2>{tx(lang, `Every channel · ${fName(f, lang)}`, `हर चैनल · ${fName(f, lang)}`)}</h2>
+        <header className="sx-h"><Png /><h2>{tx(lang, `Every channel · ${fName(f, lang)} · charts`, `हर चैनल · ${fName(f, lang)} · चार्ट`)}</h2>
           <span className="sx-sub">{tx(lang, 'Sorted from most to least · click a channel to see its videos', 'सबसे ज़्यादा से सबसे कम · वीडियो देखने के लिए चैनल पर क्लिक करें')}</span></header>
         <div className="sx-3">
           {METRICS(lang).map(([k, label, get, show]) => (
             <div key={k}><h3 className="sx-mh">{fName(f, lang)} · {label}</h3>
-              <SortedBars rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
+              <SortedBars title={`${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
                 onPick={n => drill({ channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
           ))}
         </div>
@@ -183,13 +232,63 @@ export function CategoryNumbers({ M, d, t0 }) {
           <div className="sx-3" style={{ marginTop: 14 }}>
             {METRICS(lang).map(([k, label, get, show]) => (
               <div key={k}><h3 className="sx-mh">{tn[sel]} · {label}</h3>
-                <SortedBars rows={M.names.map(n => ({ name: n, v: get(C[sel][n]) }))} P={P} color={FMT[f][2]} show={show}
+                <SortedBars title={`${tn[sel]} · ${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(C[sel][n]) }))} P={P} color={FMT[f][2]} show={show}
                   onPick={n => drill({ channel: n, fmt: f, topic: sel, title: `${n} · ${tn[sel]} · ${fName(f, lang)}` })} /></div>
             ))}
           </div>
         </section>
       )}
     </>
+  );
+}
+
+/** Dashboard top: the overall trend, all formats and each format, day by day or week by week. */
+function DashTrend({ Ms }) {
+  const { lang } = useLang();
+  const ref = useRef(null);
+  const M0 = Ms.short;
+  const [ch, setCh] = useState(M0.P);
+  const [mk, setMk] = useState('v');
+  const [g, setG] = useState('day');
+  const ms = METRICS(lang);
+  const [, mlabel, get, show] = ms.find(m => m[0] === mk) || ms[0];
+  const days = M0.days.filter(day => M0.names.some(n => FMTS.some(f => Ms[f].byDay[n]?.[day])));
+  const periods = g === 'day' ? days.map(day => ({ key: day, label: dayLabel(day, lang), days: [day] }))
+    : Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7)).map((ds, i) => ({ key: ds[0], label: `${tx(lang, 'Wk', 'हफ़्ता')} ${i + 1} · ${dayLabel(ds[0], lang)}`, days: ds }));
+  const agg = (f, ds) => ds.reduce((o, day) => { const x = Ms[f].byDay[ch]?.[day]; if (x) { o.n += x.n; o.v += x.v; o.l += x.l; o.c += x.c; } return o; }, { n: 0, v: 0, l: 0, c: 0 });
+  const rows = periods.map(p => {
+    const parts = Object.fromEntries(FMTS.map(f => [f, agg(f, p.days)]));
+    const all = FMTS.reduce((o, f) => ({ n: o.n + parts[f].n, v: o.v + parts[f].v, l: o.l + parts[f].l, c: o.c + parts[f].c }), { n: 0, v: 0, l: 0, c: 0 });
+    return { label: p.label, key: p.key, all: get(all), short: get(parts.short), video: get(parts.video), live: get(parts.live) };
+  });
+  const lines = [['all', tx(lang, 'All formats', 'सभी फ़ॉर्मेट'), '#111'], ...FMTS.map(f => [f, fName(f, lang), FMT[f][2]])];
+  const first = rows.slice(0, 7), last = rows.slice(-7);
+  const avg = (xs, k) => { const v = xs.map(r => r[k]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const change = k => { const a = avg(first, k), b = avg(last, k); return a && b !== null ? (b / a - 1) * 100 : null; };
+  const cols = [{ k: 'label', label: g === 'day' ? tx(lang, 'Day', 'दिन') : tx(lang, 'Week', 'हफ़्ता'), num: false }, ...lines.map(([k, l]) => ({ k, label: `${l} · ${mlabel}` }))];
+  return (
+    <section className="sx-panel" ref={ref}>
+      <header className="sx-h"><h2>{tx(lang, `Overall trend · ${ch} · ${mlabel}`, `कुल रुझान · ${ch} · ${mlabel}`)}</h2>
+        <div className="row no-export" style={{ gap: 8, alignItems: 'center' }}>
+          <select className="sx-select" value={ch} onChange={e => setCh(e.target.value)}>{[M0.P, ...M0.rivals].map(n => <option key={n}>{n}</option>)}</select>
+          <div className="sx-switch">{[['day', tx(lang, 'Day', 'दिन')], ['week', tx(lang, 'Week', 'हफ़्ता')]].map(([k, l]) => <button key={k} aria-pressed={g === k} onClick={() => setG(k)}>{l}</button>)}</div>
+          <TableBtn title={`${ch} · ${mlabel} · ${g}`} columns={cols} rows={rows} small={false} />
+          <Png /></div></header>
+      <div className="sx-switch sx-sort no-export">{ms.map(([k, label]) => <button key={k} aria-pressed={mk === k} onClick={() => setMk(k)}>{label}</button>)}</div>
+      <div className="tr-chips">{lines.map(([k, l, c]) => { const ch2 = change(k); return (
+        <span key={k} style={{ '--lc': c }}><i />{l}{ch2 !== null && <b className={ch2 >= 0 ? 'up' : 'down'}>{ch2 >= 0 ? '▲' : '▼'} {Math.abs(Math.round(ch2))}%</b>}</span>); })}
+        <em>{tx(lang, g === 'day' ? 'change: last 7 days vs first 7 days' : 'change: last weeks vs first weeks', g === 'day' ? 'बदलाव: आख़िरी 7 दिन बनाम पहले 7 दिन' : 'बदलाव: आख़िरी हफ़्ते बनाम पहले हफ़्ते')}</em></div>
+      <ResponsiveContainer width="100%" height={300}>
+        <LineChart data={rows} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+          <CartesianGrid stroke="#EEE" vertical={false} />
+          <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6B7280' }} interval={g === 'day' ? 2 : 0} />
+          <YAxis tick={{ fontSize: 11, fill: '#6B7280' }} tickFormatter={v => show(v)} width={56} />
+          <Tooltip formatter={(v, name) => [show(v), name]} />
+          {lines.map(([k, l, c]) => <Line key={k} dataKey={k} name={l} stroke={c} strokeWidth={k === 'all' ? 3 : 2} strokeDasharray={k === 'all' ? '6 3' : undefined} dot={false} isAnimationActive={false} />)}
+        </LineChart>
+      </ResponsiveContainer>
+      <div className="sx-sub">{tx(lang, 'Views, likes and comments belong to the videos posted that day or week (counted when the file was made), so the last days look lower.', 'व्यूज़, लाइक और कमेंट उस दिन या हफ़्ते पोस्ट हुए वीडियो के हैं (फ़ाइल बनने तक), इसलिए आख़िरी दिन कम दिखते हैं।')}</div>
+    </section>
   );
 }
 
@@ -201,6 +300,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
   const subs = [...M0.names].map(n => ({ name: n, v: M0.info[n].subscribers })).filter(x => x.v);
   return (
     <div className="sx">
+      <DashTrend Ms={Ms} />
       <section className="hx">
         <div className="hx-band">
           <div><div className="hx-kick">{P} · YouTube</div><div className="hx-period">{dayLabel(M0.start, lang)} – {dayLabel(M0.end, lang, { day: 'numeric', month: 'short', year: 'numeric' })} · IST</div></div>
@@ -219,7 +319,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
                   <button className="hx-name" onClick={() => open(f)}>{fName(f, lang)} <span>→</span></button>
                   <ViewVideos small f={{ channel: P, fmt: f, title: `${P} · ${fName(f, lang)}` }} label={tx(lang, 'Videos ›', 'वीडियो ›')} />
                 </div>
-                <div className="hx-counts">{ms.filter(([k]) => ['n', 'v', 'l', 'c'].includes(k)).map(cell)}</div>
+                <div className="hx-counts">{ms.filter(([k]) => ['n', 'v', 'l', 'c', 'a'].includes(k)).map(cell)}</div>
                 <div className="hx-pers">{ms.filter(([k]) => ['vpp', 'lpp', 'cpp'].includes(k)).map(cell)}</div>
               </div>
             );
@@ -237,7 +337,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
               <header className="sx-h"><Png /><h2 style={{ color: FMT[f][2] }}>{fName(f, lang)}</h2><button className="sx-link" onClick={() => open(f)}>{tx(lang, 'Open →', 'खोलें →')}</button></header>
               {METRICS(lang).map(([k, label, get, show]) => (
                 <div key={k} className="sx-mini"><h3 className="sx-mh">{fName(f, lang)} · {label}</h3>
-                  <SortedBars rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
+                  <SortedBars title={`${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
                     onPick={n => drill({ channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
               ))}
             </section>
@@ -251,7 +351,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
         `सब्सक्राइबर ही पूरे चैनल का आँकड़ा है। बाकी सब शॉर्ट्स, लंबे वीडियो और लाइव के लिए अलग गिना गया है। पूरा आँकड़ा देखने के लिए नंबर पर माउस ले जाएँ।`)}</div>
       <section className="sx-panel">
         <header className="sx-h"><Png /><h2>{tx(lang, 'Subscribers · every channel', 'सब्सक्राइबर · हर चैनल')}</h2></header>
-        <SortedBars rows={subs} P={P} color="#52525B" />
+        <SortedBars title={tx(lang, 'Subscribers', 'सब्सक्राइबर')} rows={subs} P={P} color="#52525B" />
       </section>
     </div>
   );
@@ -275,6 +375,44 @@ function lengthCube(d, names, f) {
   return out;
 }
 
+/** Video length × channel: length groups across the top, channels on the left, one number at a time. */
+function LengthMatrix({ M, d }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const f = M.fmt, P = M.P;
+  const ms = METRICS(lang, true);
+  const [mk, setMk] = useState('n');
+  const [, mlabel, get, show] = ms.find(m => m[0] === mk) || ms[0];
+  const L = useMemo(() => lengthCube(d, M.names, f), [d, M.names, f]);
+  const groups = (d.length_groups || []).filter(b => M.names.some(n => L[n][b]?.n));
+  const order = [P, ...M.rivals.slice().sort((a, b) => (M.tot[b].n || 0) - (M.tot[a].n || 0))];
+  const colMax = Object.fromEntries(groups.map(b => [b, Math.max(...M.names.map(n => get(L[n][b]) ?? -Infinity))]));
+  const cols = [{ k: 'name', label: tx(lang, 'Channel', 'चैनल'), num: false }, ...groups.map(b => ({ k: b, label: lgName(b, lang) }))];
+  const csvRows = order.map(n => Object.fromEntries([['name', n], ...groups.map(b => [b, get(L[n][b])])]));
+  return (
+    <section className="sx-panel">
+      <header className="sx-h"><h2>{tx(lang, `Video length × channel · ${fName(f, lang)} · ${mlabel}`, `वीडियो की लंबाई × चैनल · ${fName(f, lang)} · ${mlabel}`)}</h2>
+        <div className="row no-export" style={{ gap: 8 }}>
+          <button className="png-b" onClick={() => downloadCsv(`length x channel ${FMT[f][0]} ${mlabel}`, cols, csvRows)}>⤓ CSV</button><Png /></div></header>
+      <div className="sx-switch sx-sort no-export">{ms.map(([k, label]) => <button key={k} aria-pressed={mk === k} onClick={() => setMk(k)}>{label}</button>)}</div>
+      <div className="sx-sub" style={{ margin: '8px 0' }}>{tx(lang, 'Shortest on the left. The highest number in each length is green. Click a number to see those videos.', 'सबसे छोटे बाईं ओर। हर लंबाई का सबसे बड़ा आँकड़ा हरा। वीडियो देखने के लिए नंबर पर क्लिक करें।')}</div>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="ct lm">
+          <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{groups.map(b => <th key={b} className="n">{lgName(b, lang).replace(/ \(.*\)/, '')}</th>)}</tr></thead>
+          <tbody>{order.map(n => (
+            <tr key={n} className={n === P ? 'ours' : ''}><td className="ct-n"><b>{n}</b></td>
+              {groups.map(b => {
+                const v = get(L[n][b]);
+                return <td key={b} className={'n pickc' + (v !== null && v === colMax[b] ? ' top-c' : '')} title={exact(mk, v)}
+                  onClick={() => L[n][b]?.n && drill({ channel: n, fmt: f, ...lenF(b), extra: lgName(b, lang), title: `${n} · ${lgName(b, lang)} · ${fName(f, lang)}` })}>{v === null ? '–' : mk === 'n' ? full(v) : show(v)}</td>;
+              })}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /** Our posts, likes, comments and per-post numbers in each length group; click a group for every channel. */
 export function LengthNumbers({ M, d }) {
   const { lang } = useLang();
@@ -292,6 +430,7 @@ export function LengthNumbers({ M, d }) {
   const ourAll = groups.reduce((a, b) => a + (L[P][b]?.n || 0), 0) || 1;
   return (
     <>
+      <LengthMatrix M={M} d={d} />
       <section className="sx-panel">
         <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by video length`, `${P} · लंबाई के हिसाब से ${fName(f, lang)}`)}</h2>
           <span className="sx-sub">{tx(lang, 'Click a length to see every channel.', 'हर चैनल देखने के लिए लंबाई पर क्लिक करें।')}</span></header>
@@ -320,7 +459,7 @@ export function LengthNumbers({ M, d }) {
           <div className="sx-3 sx-5" style={{ marginTop: 14 }}>
             {M5.map(([k, label, get, show]) => (
               <div key={k}><h3 className="sx-mh">{lgName(sel, lang)} · {label}</h3>
-                <SortedBars rows={M.names.map(n => ({ name: n, v: get(L[n][sel]) }))} P={P} color={FMT[f][2]} show={show}
+                <SortedBars title={`${lgName(sel, lang)} · ${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(L[n][sel]) }))} P={P} color={FMT[f][2]} show={show}
                   onPick={n => drill({ channel: n, fmt: f, ...lenF(sel), extra: lgName(sel, lang), title: `${n} · ${lgName(sel, lang)} · ${fName(f, lang)}` })} /></div>
             ))}
           </div>
@@ -570,7 +709,7 @@ export function ViewsNumbers({ M, d }) {
         <div className="sx-3 sx-4">
           {VM.map(([k, label, get, show]) => (
             <div key={k}><h3 className="sx-mh">{fName(f, lang)} · {label}</h3>
-              <SortedBars rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
+              <SortedBars title={`${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
                 onPick={n => drill({ channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
           ))}
         </div>
