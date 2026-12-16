@@ -155,6 +155,18 @@ def test_upload_and_analysis(client):
     assert len(client.get("/api/yt/uploads").json()) == 1
 
 
+def test_kind_rules():
+    from app.shapes import kind_of
+    lv = lambda a, b, dur, bc="none": {"snippet": {"liveBroadcastContent": bc}, "contentDetails": {"duration": dur},
+                                      "liveStreamingDetails": {"actualStartTime": a, "actualEndTime": b}}
+    assert kind_of({"snippet": {"liveBroadcastContent": "none"}, "contentDetails": {"duration": "PT5M"}}) == "upload"
+    assert kind_of(lv("2026-11-01T10:00:00Z", "2026-11-01T12:00:00Z", "PT2H")) == "stream"                  # same length
+    assert kind_of(lv("2026-11-01T10:00:00Z", "2026-11-01T10:12:00Z", "PT10M")) == "premiere"               # 2 min countdown
+    assert kind_of(lv("2026-11-01T00:00:00Z", "2026-11-01T16:00:00Z", "PT11H54M56S")) == "stream"            # 12 h cap
+    assert kind_of(lv("2026-11-01T10:00:00Z", "2026-11-01T11:00:00Z", "PT3S")) == "nosave"
+    assert kind_of(lv("2026-11-01T10:00:00Z", None, "P0D", "live")) == "live_now"
+
+
 def test_shorts_check(client, monkeypatch):
     """Vertical videos become Shorts, horizontal ones Long videos; Live stays Live; no key, no check."""
     from app import shapes as SH
@@ -169,25 +181,44 @@ def test_shorts_check(client, monkeypatch):
     ]})
     assert client.post("/api/yt/upload", files={"file": ("s.xlsx", f)}).status_code == 200
     st = client.get("/api/yt/shapes").json()
-    assert st["has_key"] is False and st["unchecked"] == 3
+    assert st["has_key"] is False and st["unchecked"] == 4          # live videos are checked too now
     assert client.post("/api/yt/shapes/start").status_code == 400
 
     asked = []
     def fake(ids, key):
         asked.append(list(ids))
-        return {"AAAAAAAAAA1": "h", "AAAAAAAAAA2": "v"}
+        return {"AAAAAAAAAA1": {"shape": "h", "kind": "upload"}, "AAAAAAAAAA2": {"shape": "v", "kind": "upload"},
+                "AAAAAAAAAA3": {"shape": "h", "kind": "stream"}}
     monkeypatch.setattr(SH, "fetch_shapes", fake)
     monkeypatch.setenv("YT_API_KEY", "test-key")
     assert SH.start(background=False)
-    assert sorted(asked[0]) == ["AAAAAAAAAA1", "AAAAAAAAAA2", "AAAAAAAAAA4"]
+    assert sorted(asked[0]) == ["AAAAAAAAAA1", "AAAAAAAAAA2", "AAAAAAAAAA3", "AAAAAAAAAA4"]
     st = client.get("/api/yt/shapes").json()
-    assert (st["vertical"], st["horizontal"], st["unavailable"], st["unchecked"]) == (1, 1, 1, 0)
+    assert (st["vertical"], st["horizontal"], st["unavailable"], st["unchecked"]) == (1, 2, 1, 0)
+    assert st["kinds"] == {"upload": 2, "stream": 1, "gone": 1}
+    assert st["by_channel"]["Aaj Tak"] == {"posts": 4, "short": 2, "upload": 1, "premiere": 0, "saved": 1, "nosave": 0, "now": 0}
     assert (st["now_short"], st["now_long"]) == (1, 1) and st["error"] is None
     rows = {r["url"][-1]: r for r in client.get("/api/yt/videos?limit=10").json()["rows"]}
     assert rows["1"]["fmt"] == "video" and rows["2"]["fmt"] == "short" and rows["3"]["fmt"] == "live" and rows["4"]["fmt"] == "short"
-    assert rows["2"]["shape"] == "v" and rows["3"]["shape"] is None
+    assert rows["2"]["shape"] == "v" and rows["3"]["kind"] == "stream"
+    assert client.get("/api/yt/videos?kind=stream").json()["total"] == 1
+    assert {(k, f) for c, k, f, *_ in client.get("/api/yt/data").json()["kinds"]} == {("upload", "video"), ("upload", "short"), ("stream", "live"), ("gone", "short")}
     d = client.get("/api/yt/data").json()
     assert {(f, n) for c, day, f, t, n, *_ in d["days"]} == {("video", 1), ("short", 2), ("live", 1)}
+
+    # a half-finished later check must keep the shapes found earlier (kind cleared = not rechecked yet)
+    from app.db import SessionLocal
+    from app.models import YtVideo
+    with SessionLocal() as db:
+        db.query(YtVideo).update({YtVideo.kind: None})
+        db.commit()
+        SH.apply_shapes(db)
+    rows = {r["url"][-1]: r for r in client.get("/api/yt/videos?limit=10").json()["rows"]}
+    assert rows["1"]["fmt"] == "video" and rows["2"]["fmt"] == "short" and rows["4"]["fmt"] == "short"
+    with SessionLocal() as db:                                           # put the kinds back
+        for end, k in (("1", "upload"), ("2", "upload"), ("3", "stream"), ("4", "gone")):
+            db.query(YtVideo).filter(YtVideo.url.like(f"%{end}")).update({YtVideo.kind: k}, synchronize_session=False)
+        db.commit()
 
     # an API error (e.g. daily quota used up) stops the check and is reported
     def broken(ids, key):
@@ -205,7 +236,7 @@ def test_shorts_check(client, monkeypatch):
         calls.append(1)
         if len(calls) == 1:
             raise TimeoutError("The read operation timed out")
-        return {"AAAAAAAAAA5": "v"}
+        return {"AAAAAAAAAA5": {"shape": "v", "kind": "upload"}}
     monkeypatch.setattr(SH, "fetch_shapes", flaky)
     monkeypatch.setattr("time.sleep", lambda s: None)
     SH.start(background=False)

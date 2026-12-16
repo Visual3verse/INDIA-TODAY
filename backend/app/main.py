@@ -43,6 +43,8 @@ def setup_database():
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN topic VARCHAR(16)"))
         if "shape" not in cols:
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN shape VARCHAR(1)"))
+        if "kind" not in cols:
+            con.execute(text("ALTER TABLE yt_videos ADD COLUMN kind VARCHAR(12)"))
         if "fmt_guess" not in cols:
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN fmt_guess VARCHAR(6)"))
     with SessionLocal() as db:            # first run: load the Competitor Set list

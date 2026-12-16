@@ -220,7 +220,7 @@ function ShortsCheck() {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <div className="card-head">
-        <div><h3>{tx(lang, 'Shorts check (vertical videos)', 'शॉर्ट्स जाँच (वर्टिकल वीडियो)')}</h3>
+        <div><h3>{tx(lang, 'YouTube check: Shorts, uploads and live', 'YouTube जाँच: शॉर्ट्स, अपलोड और लाइव')}</h3>
           <div className="card-sub">{tx(lang, 'A Short is a vertical video. The app asks the official YouTube Data API for each video’s shape (only public video IDs are sent) and then counts Shorts and Long videos by shape. Live stays Live. Videos not checked yet use the length rule. It runs by itself after each upload.',
             'शॉर्ट वर्टिकल वीडियो होता है। ऐप आधिकारिक YouTube Data API से हर वीडियो का आकार पूछता है (सिर्फ़ सार्वजनिक वीडियो ID भेजी जाती हैं) और फिर आकार से शॉर्ट्स और लंबे वीडियो गिनता है। लाइव, लाइव ही रहता है। जिन वीडियो की जाँच नहीं हुई, उनमें लंबाई का नियम लगता है। हर अपलोड के बाद यह अपने आप चलता है।')}</div></div>
         {st.has_key && !st.running && st.unchecked > 0 && <button className="btn primary" onClick={startCheck}>{tx(lang, `Check ${st.unchecked.toLocaleString('en-US')} videos`, `${st.unchecked.toLocaleString('en-US')} वीडियो जाँचें`)}</button>}
@@ -238,8 +238,43 @@ function ShortsCheck() {
         <div><span>{tx(lang, 'Not on YouTube any more', 'अब YouTube पर नहीं')}</span><b>{st.unavailable.toLocaleString('en-US')}</b></div>
         <div><span>{tx(lang, 'Not checked yet', 'अभी जाँच नहीं')}</span><b>{st.running ? '…' : (st.unchecked ?? 0).toLocaleString('en-US')}</b></div>
       </div>
+      {st.by_channel && <PostTypes per={st.by_channel} />}
       {checked > 0 && <p className="small" style={{ marginTop: 10 }}>{tx(lang, `Corrected by the check: ${st.now_short.toLocaleString('en-US')} videos the length rule counted as Long videos are vertical, now Shorts; ${st.now_long.toLocaleString('en-US')} counted as Shorts are horizontal, now Long videos.`,
         `जाँच से सुधरे: लंबाई के नियम से लंबे गिने गए ${st.now_short.toLocaleString('en-US')} वीडियो वर्टिकल हैं, अब शॉर्ट्स; शॉर्ट्स गिने गए ${st.now_long.toLocaleString('en-US')} हॉरिज़ॉन्टल हैं, अब लंबे वीडियो।`)}</p>}
+    </div>
+  );
+}
+
+const TYPES = [
+  ['posts', 'All posts', 'सभी पोस्ट', '#111'],
+  ['short', 'Shorts', 'शॉर्ट्स', '#8A5FA8'],
+  ['upload', 'Simple long uploads', 'सामान्य लंबे अपलोड', '#3E6FA8'],
+  ['premiere', 'Premieres', 'प्रीमियर', '#2F9A7E'],
+  ['saved', 'Live, kept as video', 'लाइव, वीडियो के रूप में रखे', '#C08A2E'],
+  ['nosave', 'Live, not saved', 'लाइव, सेव नहीं', '#E4A3AA'],
+  ['now', 'Live now / scheduled', 'अभी लाइव / तय', '#CB0F22'],
+];
+
+/** Posts of every channel by type: what the analysis is counting. */
+function PostTypes({ per }) {
+  const { lang } = useLang();
+  const [by, setBy] = useState('posts');
+  const rows = Object.entries(per).sort((a, b) => (a[0] === 'Aaj Tak' ? -1 : b[0] === 'Aaj Tak' ? 1 : b[1][by] - a[1][by]));
+  return (
+    <div style={{ marginTop: 16 }}>
+      <h4 style={{ margin: '0 0 4px' }}>{tx(lang, 'Posts by type, every channel', 'हर चैनल की पोस्ट, प्रकार के हिसाब से')}</h4>
+      <div className="muted small" style={{ marginBottom: 8 }}>{tx(lang, 'Live now / scheduled means live or upcoming at the time of the last check. Click a column title to sort.', 'अभी लाइव / तय का मतलब है आख़िरी जाँच के समय लाइव या आने वाला। क्रम के लिए कॉलम शीर्षक पर क्लिक करें।')}</div>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="kd-t">
+          <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{TYPES.map(([k, en, hi, c]) => (
+            <th key={k} className={'n sortable' + (by === k ? ' on' : '')} onClick={() => setBy(k)}><i style={{ background: c }} />{lang === 'hi' ? hi : en}{by === k ? ' ↓' : ''}</th>))}</tr></thead>
+          <tbody>{rows.map(([ch, o]) => (
+            <tr key={ch} className={ch === 'Aaj Tak' ? 'ours' : ''}><td><b>{ch}</b></td>
+              {TYPES.map(([k]) => <td key={k} className="n">{k !== 'posts' && o.posts ? <span className="muted small" style={{ fontWeight: 600, marginRight: 6 }}>{(o[k] / o.posts * 100).toFixed(1)}%</span> : null}{(o[k] || 0).toLocaleString('en-US')}</td>)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
     </div>
   );
 }

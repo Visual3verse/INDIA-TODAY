@@ -1,15 +1,24 @@
-"""Shorts check: is each video vertical? Asks the official YouTube Data API v3 (videos.list, part=player).
+"""YouTube check: for each video, its shape (vertical = Short) and how it was published (upload, premiere,
+live stream). Asks the official YouTube Data API v3: videos.list with part=player,snippet,contentDetails,
+liveStreamingDetails. 50 videos per request, 1 quota unit each (free limit: 10,000 units a day). Only public
+video IDs are sent. The key comes from the YT_API_KEY environment variable, never the code or the database.
 
-A Short is a vertical video: its player comes back taller than wide. 50 videos per request, 1 quota unit
-each (free limit: 10,000 units a day). Only public video IDs are sent. The key comes from the YT_API_KEY
-environment variable and is never stored in the code or the database.
+kind, from liveStreamingDetails (only broadcasts have it) and the gap between the broadcast and the video:
+  upload          no live details: a normal upload
+  live_now        broadcasting at the time of the check;   upcoming: scheduled, not started
+  nosave   was broadcast live, but the saved video is under 1 minute: the recording was not kept
+  premiere        broadcast 45 s to 11 min longer than the video: the premiere countdown before it plays
+                  (a live stream trimmed by that much would look the same: a close estimate)
+  stream          was broadcast live and is saved as a video (streams over 12 hours keep only ~12 hours)
+  gone            not returned: deleted, private or blocked
 
-After the check, Shorts and Long videos follow the shape; Live stays Live; videos not checked yet (or not
-available on YouTube any more) keep the length / #shorts rule.
+Formats then: live streams (stream, nosave, live_now, upcoming) are Live; uploads and premieres are
+Shorts when vertical and Long videos when horizontal; videos not checked yet keep the length / #shorts rule.
 """
 import json
 import os
 import re
+from datetime import datetime as _dt
 import threading
 import urllib.error
 import urllib.parse
@@ -60,7 +69,8 @@ def fetch_with_retry(ids: list[str], key: str, tries: int = 4) -> dict[str, str]
 
 def fetch_shapes(ids: list[str], key: str) -> dict[str, str]:
     """{video id: 'v' | 'h'} for the ids YouTube returns. Raises RuntimeError with Google's reason on errors."""
-    q = urllib.parse.urlencode({"part": "player", "id": ",".join(ids), "maxHeight": 1000, "key": key})
+    q = urllib.parse.urlencode({"part": "player,snippet,contentDetails,liveStreamingDetails", "id": ",".join(ids),
+                                "maxHeight": 1000, "key": key})
     try:
         with urllib.request.urlopen(f"{API}?{q}", timeout=30) as r:
             data = json.load(r)
@@ -75,24 +85,83 @@ def fetch_shapes(ids: list[str], key: str) -> dict[str, str]:
     for it in data.get("items", []):
         p = it.get("player") or {}
         w, h = int(p.get("embedWidth") or 0), int(p.get("embedHeight") or 0)
-        if w and h:
-            out[it["id"]] = "v" if h > w else "h"
+        out[it["id"]] = {"shape": ("v" if h > w else "h") if w and h else None, "kind": kind_of(it)}
     return out
 
 
+def _secs(iso: str | None) -> int | None:
+    m = re.match(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", iso or "")
+    if not m:
+        return None
+    d, h, mi, s = (int(x or 0) for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + s
+
+
+def _ts(x: str | None):
+    return _dt.fromisoformat(x.replace("Z", "+00:00")) if x else None
+
+
+def kind_of(item: dict) -> str:
+    """How the video was published (see the module notes)."""
+    live = item.get("liveStreamingDetails")
+    bc = (item.get("snippet") or {}).get("liveBroadcastContent")
+    if bc == "live":
+        return "live_now"
+    if bc == "upcoming":
+        return "upcoming"
+    if not live:
+        return "upload"
+    dur = _secs((item.get("contentDetails") or {}).get("duration"))
+    a, b = _ts(live.get("actualStartTime")), _ts(live.get("actualEndTime"))
+    if not (a and b) or dur is None:
+        return "stream"
+    span = (b - a).total_seconds()
+    if dur < 60 and span > 300:
+        return "nosave"
+    if 45 <= span - dur <= 660:
+        return "premiere"
+    return "stream"
+
+
+LIVE_KINDS = ("stream", "nosave", "live_now", "upcoming")
+BUCKETS = ("posts", "short", "upload", "premiere", "saved", "nosave", "now")
+
+
+def bucket(kind, fmt) -> str:
+    """Upload-page groups: Shorts, simple long uploads, premieres, live kept as video, live not saved, live now."""
+    if kind in ("live_now", "upcoming"):
+        return "now"
+    if kind == "nosave":
+        return "nosave"
+    if kind == "stream" or (fmt == "live" and kind in (None, "gone")):
+        return "saved"
+    if fmt == "short":
+        return "short"
+    if kind == "premiere":
+        return "premiere"
+    return "upload"
+
+
 def apply_shapes(db):
-    """Shorts and Long videos follow the checked shape; Live stays Live; unchecked keep the rule."""
+    """Live streams are Live; uploads and premieres follow the shape; not checked or gone keep the rule."""
     db.execute(update(YtVideo).where(YtVideo.fmt_guess.is_(None)).values(fmt_guess=YtVideo.fmt))
-    db.execute(update(YtVideo).where(YtVideo.fmt_guess != "live", YtVideo.shape == "v").values(fmt="short"))
-    db.execute(update(YtVideo).where(YtVideo.fmt_guess != "live", YtVideo.shape == "h").values(fmt="video"))
-    db.execute(update(YtVideo).where(YtVideo.fmt_guess != "live", YtVideo.shape.is_(None) | (YtVideo.shape == "x"))
-               .values(fmt=YtVideo.fmt_guess))
+    db.execute(update(YtVideo).where(YtVideo.kind.in_(LIVE_KINDS)).values(fmt="live"))
+    # uploads and premieres follow their shape; so do videos whose shape is known from an earlier check
+    # but whose publish kind is not (yet): a half-finished check must never undo earlier results
+    by_shape = YtVideo.kind.in_(("upload", "premiere")) | (
+        (YtVideo.kind.is_(None) | (YtVideo.kind == "gone")) & (YtVideo.fmt_guess != "live"))
+    db.execute(update(YtVideo).where(by_shape, YtVideo.shape == "v").values(fmt="short"))
+    db.execute(update(YtVideo).where(by_shape, YtVideo.shape == "h").values(fmt="video"))
+    # only videos with no usable answer at all keep the length rule
+    no_answer = (YtVideo.kind.is_(None) | (YtVideo.kind == "gone")) & (YtVideo.shape.is_(None) | (YtVideo.shape == "x"))
+    db.execute(update(YtVideo).where(no_answer).values(fmt=YtVideo.fmt_guess))
     db.commit()
 
 
 def _todo(db):
+    """Videos without a kind yet; live now / upcoming are asked again (they may have ended)."""
     return db.execute(select(YtVideo.id, YtVideo.url)
-                      .where(YtVideo.shape.is_(None), func.coalesce(YtVideo.fmt_guess, YtVideo.fmt) != "live")).all()
+                      .where(YtVideo.kind.is_(None) | YtVideo.kind.in_(("live_now", "upcoming")))).all()
 
 
 def _run(key: str):
@@ -118,8 +187,9 @@ def _run(key: str):
                 return
             with SessionLocal() as db:
                 for vid in batch:
-                    shape = got.get(vid, "x")                    # not returned: private, deleted or blocked
-                    db.execute(update(YtVideo).where(YtVideo.id.in_(by_vid[vid])).values(shape=shape))
+                    g = got.get(vid)                             # not returned: private, deleted or blocked
+                    vals = {"shape": g["shape"] or "x", "kind": g["kind"]} if g else {"shape": "x", "kind": "gone"}
+                    db.execute(update(YtVideo).where(YtVideo.id.in_(by_vid[vid])).values(**vals))
                 db.commit()
             with _lock:
                 STATE["done"] += sum(len(by_vid[v]) for v in batch)
@@ -159,9 +229,18 @@ def status():
             func.sum(case(((YtVideo.fmt_guess == "video") & (YtVideo.fmt == "short"), 1), else_=0)),
             func.sum(case(((YtVideo.fmt_guess == "short") & (YtVideo.fmt == "video"), 1), else_=0)))).one()
         todo = len(_todo(db)) if not STATE["running"] else None
+        kinds = dict(db.execute(select(YtVideo.kind, func.count()).group_by(YtVideo.kind)).all())
+        per = {}
+        for c, k, f, n in db.execute(select(YtVideo.channel, YtVideo.kind, YtVideo.fmt, func.count())
+                                     .group_by(YtVideo.channel, YtVideo.kind, YtVideo.fmt)):
+            row = per.setdefault(c, {b: 0 for b in BUCKETS})
+            row[bucket(k, f)] += n
+            row["posts"] += n
     return {**STATE, "has_key": bool(api_key()), "vertical": counts.get("v", 0), "horizontal": counts.get("h", 0),
             "unavailable": counts.get("x", 0), "unchecked": todo,
-            "now_short": int(moved[0] or 0), "now_long": int(moved[1] or 0)}
+            "now_short": int(moved[0] or 0), "now_long": int(moved[1] or 0),
+            "kinds": {k or "unchecked": v for k, v in kinds.items()},
+            "by_channel": per}
 
 
 @router.post("/start")

@@ -240,6 +240,10 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
         select(YtVideo.channel, YtVideo.fmt, YtVideo.weekday, YtVideo.hour, func.count(), func.sum(YtVideo.views),
                func.sum(YtVideo.likes + YtVideo.comments))
         .where(inr).group_by(YtVideo.channel, YtVideo.fmt, YtVideo.weekday, YtVideo.hour))]
+    # channel × how it was published (upload, premiere, live stream …) × format: videos, views, likes, comments
+    kinds = [[c, k or "unchecked", f, n, int(v or 0), int(l or 0), int(cm or 0)] for c, k, f, n, v, l, cm in db.execute(
+        select(YtVideo.channel, YtVideo.kind, YtVideo.fmt, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
+               func.sum(YtVideo.comments)).where(inr).group_by(YtVideo.channel, YtVideo.kind, YtVideo.fmt))]
     chan = {}
     for c, smin, smax in db.execute(select(YtVideo.channel, func.min(YtVideo.subscribers), func.max(YtVideo.subscribers))
                                     .where(inr).group_by(YtVideo.channel)):
@@ -264,7 +268,7 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
     out = {"empty": False, "start": s.isoformat(), "end": e.isoformat(), "days_available": [d.isoformat() for d in days_all],
            "channels": sorted(chan.values(), key=lambda x: x["name"]), "days": days, "hours": hours,
            "durations": durations, "buckets": [b for b, _ in BUCKETS],
-           "topics": topics, "topic_names": TOPIC_NAMES,
+           "topics": topics, "topic_names": TOPIC_NAMES, "kinds": kinds,
            "lengths": [[c, b, f, n, v, lk, cm] for (c, b, f), (n, v, lk, cm) in sorted(fine.items())],
            "length_groups": [b for b, _ in FINE]}
     for k in [k for k in _cache if k[0] == "data"]:
@@ -395,7 +399,7 @@ def top(start: str | None = None, end: str | None = None, channel: str = "", fmt
 def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
            upload_id: int | None = None, sort: str = "views", offset: int = 0, limit: int = 50,
            len_min: int | None = None, len_max: int | None = None, hour_from: int | None = None, hour_to: int | None = None,
-           weekday: int | None = None, db: Session = Depends(get_db)):
+           weekday: int | None = None, kind: str = "", db: Session = Depends(get_db)):
     """The stored videos the analysis uses, page by page, with filters (length in seconds, both ends included;
     hour_from <= IST hour < hour_to; weekday 0 = Monday). Also returns the totals of the matching videos."""
     ensure_topics(db)
@@ -424,6 +428,8 @@ def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start
         w.append(YtVideo.hour < hour_to)
     if weekday is not None:
         w.append(YtVideo.weekday == weekday)
+    if kind:
+        w.append(YtVideo.kind.in_(kind.split(",")))
     order = {"views": YtVideo.views.desc(), "newest": YtVideo.published.desc(), "oldest": YtVideo.published.asc(),
              "likes": YtVideo.likes.desc(), "comments": YtVideo.comments.desc(),
              "actions": (YtVideo.likes + YtVideo.comments).desc()}.get(sort, YtVideo.views.desc())
@@ -435,7 +441,7 @@ def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start
         {"channel": v.channel, "title": v.title, "url": v.url, "published_utc": v.published.isoformat(), "day": v.day.isoformat(),
          "hour": v.hour, "minute": (v.published + IST).minute, "fmt": v.fmt, "topic": v.topic, "length_s": v.length_s,
          "views": v.views, "likes": v.likes, "comments": v.comments, "subscribers": v.subscribers, "upload_id": v.upload_id,
-         "shape": v.shape} for v in rows]}
+         "shape": v.shape, "kind": v.kind} for v in rows]}
 
 
 SH.on_change = lambda: _cache.clear()

@@ -4,6 +4,7 @@ import { tx } from '../components/Bits.jsx';
 import { FMT, FMTS, Periods, catTotals, dayLabel, num } from './YouTube.jsx';
 import { ViewVideos, useDrill } from './YtDrill.jsx';
 import { savePng } from '../components/Charts.jsx';
+import { DashTypes } from './YtKinds.jsx';
 
 /** ⤓ PNG for the panel (or list) the button sits in. Buttons and switches are left out of the picture. */
 function Png({ list }) {
@@ -225,6 +226,8 @@ export default function SimpleDashboard({ Ms, d, open }) {
           })}
         </div>
       </section>
+
+      <DashTypes d={d} Ms={Ms} open={open} />
 
       <div className="sx-cols">
         {FMTS.map(f => {

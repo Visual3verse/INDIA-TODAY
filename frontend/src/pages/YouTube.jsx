@@ -11,6 +11,7 @@ import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
 import { DrillProvider, useDrill } from './YtDrill.jsx';
+import KindsTab from './YtKinds.jsx';
 import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab, ViewsNumbers, setPeriodDays } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
@@ -34,6 +35,7 @@ const SECTIONS = [
   ['short', 'Shorts', 'शॉर्ट्स'],
   ['video', 'Long videos', 'लंबे वीडियो'],
   ['live', 'Live', 'लाइव'],
+  ['kinds', 'Live & Long form', 'लाइव और लंबे वीडियो'],
   ['daily', 'Daily', 'रोज़ाना'],
   ['length', 'Video length', 'वीडियो की लंबाई'],
 ];
@@ -169,6 +171,7 @@ export default function YouTube({ meta }) {
       {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} />}
       {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
       {sec === 'daily' && <DailyTab Ms={Ms} />}
+      {sec === 'kinds' && <KindsTab d={d} Ms={Ms} />}
       {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </DrillProvider>
   );

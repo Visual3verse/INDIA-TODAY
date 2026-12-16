@@ -104,6 +104,7 @@ class YtVideo(Base):
     fmt: Mapped[str] = mapped_column(String(6))                      # short | video | live
     topic: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)   # from the title, see topics.py
     shape: Mapped[str | None] = mapped_column(String(1), nullable=True, index=True)    # YouTube player: v vertical, h horizontal, x unavailable
+    kind: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)    # upload | premiere | stream | nosave | live_now | upcoming | gone
     fmt_guess: Mapped[str | None] = mapped_column(String(6), nullable=True)            # format from length/title, before the shape check
     length_s: Mapped[int] = mapped_column(Integer)
     views: Mapped[int] = mapped_column(BigInteger)
