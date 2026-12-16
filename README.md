@@ -64,7 +64,17 @@ No month or other input is needed to convert. The month is chosen when you appro
 - You approve an upload for a month. Only one upload per month can be approved: approving another one for the same month replaces it, so a month is never counted twice.
 - In the analysis, "Private" and "n/a" values are skipped. They are never treated as 0.
 
-## Scoreboard (first page of each comparison)
+## YouTube analysis (home page)
+
+The app opens on **YouTube analysis**. The Shareablee conversion pages (Upload & approve, All uploads, Competitor Sets) and their analysis are hidden from the menu for now; nothing is deleted. Set `SHOW_SHAREABLEE = true` in `frontend/src/App.jsx` to show them again.
+
+- **Upload data:** the YouTube content Excel file, one sheet per channel, one row per video (needs Property, Link to post, Total Video Views, Date Published (UTC)). A newer file updates videos already stored (matched by link). A 68 MB file with about 144,000 videos takes about a minute.
+- All days and hours are in **IST** (the file's UTC time + 5:30).
+- **Actions** = likes + comments. Channels are compared, never added together.
+- Tabs: where we stand (13 measures, our rank, gap to #1); day by day (calendar of our daily rank, daily line vs a rival and the typical rival); week by week (7-day blocks); Shorts · Videos · Live; video length (0 = no length/live, 0–5, 5–10, 10–20, 20–60, 60+ min); best time to post (IST); top videos.
+- Shorts: up to 60 s, or up to 3 min tagged #shorts. Live: no length, or 20 min+ with LIVE in the title.
+
+## Scoreboard (Shareablee, hidden for now)
 
 INDIA TODAY · English, Aaj Tak · Hindi and Business Today · Business each open a **Scoreboard**. It is the easy view for leadership: league tables, not complex charts.
 
