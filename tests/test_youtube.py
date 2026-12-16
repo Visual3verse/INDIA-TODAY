@@ -42,7 +42,17 @@ def client():
 
 def test_topics():
     from app.topics import topic_of
-    assert topic_of("Aaj Tak LIVE TV: Kulgam Terrorist Attack | UP Election") == "bulletin"
+    from app.topics import classify
+    assert topic_of("Aaj Tak LIVE TV: Kulgam Terrorist Attack | UP Election") == "security"     # one clear story wins
+    assert topic_of("Superfast News LIVE: बड़ी खबरें फटाफट अंदाज में | Delhi | Bihar") == "bulletin"
+    assert classify("Satna Road Accident : सतना में सवारियों से भरी बस पर गिरा डंपर, 26 की मौत! | Top News") == ("accident", "local", "Madhya Pradesh")
+    assert topic_of("Diwali मनाने गांव जा रहा था परिवार, नदी में गिरी Car, 4 की मौत | Chhattisgarh") == "accident"
+    assert topic_of("INDIA Bloc Rally LIVE: Rahul Gandhi की Speech | Ramlila Maidan | Congress") == "politics"
+    assert topic_of("Gorakhpur में मां के प्रेमी ने 5 साल के मासूम को मार डाला! | #viralvideo #shorts") == "crime"
+    assert topic_of("Mahaul Kya Hai | क्या CM योगी सब कुछ अच्छा कर रहे हैं? | #shorts #viral") == "politics"
+    assert topic_of("Viral Video : पेट में फंसा 19 सेंटीमीटर का टूथब्रश! | #shorts") == "viral"
+    assert classify("Bangladesh Violence : बांग्लादेश में फिर भड़की हिंसा!")[1] == "world"
+    assert classify("Hema Malini on Delimitation Bill: परिसीमन बिल पर पलटवार")[1] == "national"
     assert topic_of("IPL में 2 नई टीमों की एंट्री") == "sports"
     assert topic_of("Delimitation Bill: सरकार ने संसद में पेश किया परिसीमन बिल") == "politics"
     assert topic_of("Mumbai: मुंबई में बड़ा हादसा, आपस में टकराईं कई गाड़ियां") == "accident"

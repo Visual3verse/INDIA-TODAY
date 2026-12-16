@@ -953,3 +953,35 @@ td.pickc { cursor: pointer; } td.pickc:hover { outline: 2px solid var(--ink); ou
 .sx-big.nine { grid-template-columns: repeat(20, minmax(0, 1fr)); }
 .sx-big.nine > div { grid-column: span 4; } .sx-big.nine > div.per { grid-column: span 5; }
 @media (max-width: 1100px) { .sx-big.nine { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sx-big.nine > div, .sx-big.nine > div.per { grid-column: auto; } }
+.tr-ch { border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.tr-ch i { width: 14px; height: 3px; background: var(--lc); display: inline-block; } .tr-ch.us { border-color: var(--red); color: var(--red); }
+.tr-ch.off { opacity: .4; text-decoration: line-through; } .tr-ch b { font-size: 11px; }
+.tr-acts { display: inline-flex; gap: 4px; } .tr-acts button { border: 0; background: none; color: var(--red); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+/* local news */
+.lo-rows { display: grid; gap: 6px; }
+.lo-row { display: grid; grid-template-columns: 170px 1fr 90px; gap: 10px; align-items: center; font-size: 13px; }
+.lo-n { font-weight: 700; } .lo-row.us .lo-n { color: var(--red); font-weight: 900; }
+.lo-bar { display: flex; height: 22px; border-radius: 4px; overflow: hidden; gap: 1px; background: #F4F4F5; }
+.lo-bar i { display: flex; align-items: center; justify-content: center; color: #fff; font-style: normal; font-size: 11px; font-weight: 800; cursor: pointer; min-width: 2px; }
+.lo-bar i:hover { filter: brightness(1.15); }
+.lo-s { text-align: right; font-weight: 900; } .lo-s small { color: var(--g500); font-weight: 600; }
+.lo-h { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; } .lo-h.good { color: #0F7B3F; } .lo-h.bad { color: #C2410C; }
+.lo-li { cursor: pointer; } .lo-li:hover { filter: brightness(.97); }
+.ct th.us-h { color: var(--red); } .ct td.ours-col { background: #FFF7F7; font-weight: 900; }
+/* viral news */
+.vr-sum { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.vr-t { text-align: left; font: inherit; color: inherit; cursor: pointer; background: #fff; border: 1px solid var(--border); border-top: 5px solid var(--sc, #111); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.vr-t.on { box-shadow: 0 0 0 2px var(--sc, #111) inset; } .vr-t span { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--g700); }
+.vr-t b { font-size: 28px; font-weight: 900; } .vr-t em { font-style: normal; font-size: 11.5px; color: var(--g500); }
+.vr-list { display: grid; gap: 8px; }
+.vr-story { border: 1px solid #F1F1F3; border-radius: 10px; overflow: hidden; }
+.vr-top { display: grid; grid-template-columns: 120px 1fr 24px; gap: 12px; padding: 12px; cursor: pointer; align-items: start; }
+.vr-top:hover { background: #FAFAFA; }
+.vr-badge { color: #fff; font-size: 11px; font-weight: 900; text-align: center; border-radius: 999px; padding: 4px 8px; }
+.vr-main a { color: var(--ink); font-weight: 800; font-size: 14px; text-decoration: none; overflow-wrap: anywhere; } .vr-main a:hover { color: var(--red); text-decoration: underline; }
+.vr-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; } .vr-meta span { font-size: 11px; font-weight: 800; background: #F4F4F5; border-radius: 999px; padding: 2px 9px; color: var(--g700); }
+.vr-when { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12.5px; color: var(--g700); } .vr-when .miss { color: var(--red); font-weight: 800; }
+.vr-more { color: var(--g400); font-size: 12px; }
+.vr-t2 { margin: 0 12px 12px; width: calc(100% - 24px); } .vr-tt { white-space: normal !important; max-width: 420px; font-size: 12px; } .vr-tt a { color: var(--ink); }
+@media (max-width: 1100px) { .vr-sum { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .vr-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .vr-top { grid-template-columns: 1fr; } }

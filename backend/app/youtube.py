@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from .db import get_db
 from .models import YtUpload, YtVideo
-from .topics import TOPIC_NAMES, topic_of
+from .topics import TOPIC_NAMES, VERSION as TOPIC_VERSION, classify, topic_of
+import threading as _th
 from . import shapes as SH
 
 router = APIRouter(prefix="/api/yt")
@@ -122,10 +123,11 @@ def read_file(fileobj) -> tuple[list[dict], list[str]]:
             title = str(g(r, "Title") or g(r, "Content of Post") or "")[:400]
             length = to_int(g(r, "Video Length"))
             local = when + IST
+            tp, geo, place = classify(title)
             videos[str(url).strip()[:255]] = dict(
                 channel=channel_name(g(r, "Property"), ws.title), url=str(url).strip()[:255], title=title,
                 published=when, day=local.date(), hour=local.hour, weekday=local.weekday(),
-                fmt=video_format(length, title), topic=topic_of(title), length_s=length, views=to_int(g(r, "Total Video Views")),
+                fmt=video_format(length, title), topic=tp, geo=geo, place=place, topic_v=TOPIC_VERSION, length_s=length, views=to_int(g(r, "Total Video Views")),
                 likes=to_int(g(r, "Likes")), comments=to_int(g(r, "Comments")),
                 subscribers=to_int(g(r, "Audience")) or None)
     wb.close()
@@ -197,15 +199,45 @@ def delete_upload(uid: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-def ensure_topics(db: Session):
-    """Videos stored before topics existed (or after the rules changed and topics were cleared) get theirs now."""
-    while True:
-        rows = db.execute(select(YtVideo.id, YtVideo.title).where(YtVideo.topic.is_(None)).limit(20000)).all()
-        if not rows:
-            return
-        db.execute(update(YtVideo), [{"id": i, "topic": topic_of(t)} for i, t in rows])
-        db.commit()
+TOPIC_JOB = {"running": False}
+
+
+def _sort_topics():
+    """Give every video a category and place with the current rules (new videos, or after the rules change)."""
+    from .db import SessionLocal
+    try:
+        while True:
+            with SessionLocal() as db:
+                rows = db.execute(select(YtVideo.id, YtVideo.title).where(
+                    YtVideo.topic.is_(None) | YtVideo.topic_v.is_(None) | (YtVideo.topic_v != TOPIC_VERSION)).limit(5000)).all()
+                if not rows:
+                    break
+                vals = []
+                for i, t in rows:
+                    tp, geo, place = classify(t)
+                    vals.append({"id": i, "topic": tp, "geo": geo, "place": place, "topic_v": TOPIC_VERSION})
+                db.execute(update(YtVideo), vals)
+                db.commit()
+            _cache.clear()
+    finally:
+        TOPIC_JOB["running"] = False
         _cache.clear()
+
+
+def ensure_topics(db: Session, wait: bool = False):
+    """Start sorting videos that need it, in the background (pages keep working meanwhile)."""
+    pending = db.scalar(select(func.count()).select_from(YtVideo).where(
+        YtVideo.topic.is_(None) | YtVideo.topic_v.is_(None) | (YtVideo.topic_v != TOPIC_VERSION)))
+    if not pending:
+        return 0
+    if wait:
+        TOPIC_JOB["running"] = True
+        _sort_topics()
+        return 0
+    if not TOPIC_JOB["running"]:
+        TOPIC_JOB["running"] = True
+        _th.Thread(target=_sort_topics, daemon=True).start()
+    return pending
 
 
 def span(db: Session, start: str | None, end: str | None) -> tuple[date, date] | None:
@@ -241,6 +273,10 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
                func.sum(YtVideo.likes + YtVideo.comments))
         .where(inr).group_by(YtVideo.channel, YtVideo.fmt, YtVideo.weekday, YtVideo.hour))]
     # channel × how it was published (upload, premiere, live stream …) × format: videos, views, likes, comments
+    places = [[c, g or "national", p or "", f, t or "other", n, int(v or 0), int(l or 0), int(cm or 0)] for c, g, p, f, t, n, v, l, cm in db.execute(
+        select(YtVideo.channel, YtVideo.geo, YtVideo.place, YtVideo.fmt, YtVideo.topic, func.count(), func.sum(YtVideo.views),
+               func.sum(YtVideo.likes), func.sum(YtVideo.comments)).where(inr)
+        .group_by(YtVideo.channel, YtVideo.geo, YtVideo.place, YtVideo.fmt, YtVideo.topic))]
     kinds = [[c, k or "unchecked", f, n, int(v or 0), int(l or 0), int(cm or 0)] for c, k, f, n, v, l, cm in db.execute(
         select(YtVideo.channel, YtVideo.kind, YtVideo.fmt, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
                func.sum(YtVideo.comments)).where(inr).group_by(YtVideo.channel, YtVideo.kind, YtVideo.fmt))]
@@ -268,12 +304,14 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
     out = {"empty": False, "start": s.isoformat(), "end": e.isoformat(), "days_available": [d.isoformat() for d in days_all],
            "channels": sorted(chan.values(), key=lambda x: x["name"]), "days": days, "hours": hours,
            "durations": durations, "buckets": [b for b, _ in BUCKETS],
-           "topics": topics, "topic_names": TOPIC_NAMES, "kinds": kinds,
+           "topics": topics, "topic_names": TOPIC_NAMES, "kinds": kinds, "places": places,
+           "sorting": TOPIC_JOB["running"],
            "lengths": [[c, b, f, n, v, lk, cm] for (c, b, f), (n, v, lk, cm) in sorted(fine.items())],
            "length_groups": [b for b, _ in FINE]}
     for k in [k for k in _cache if k[0] == "data"]:
         _cache.pop(k)
-    _cache[key] = out
+    if not TOPIC_JOB["running"]:
+        _cache[key] = out
     return out
 
 
@@ -399,7 +437,7 @@ def top(start: str | None = None, end: str | None = None, channel: str = "", fmt
 def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
            upload_id: int | None = None, sort: str = "views", offset: int = 0, limit: int = 50,
            len_min: int | None = None, len_max: int | None = None, hour_from: int | None = None, hour_to: int | None = None,
-           weekday: int | None = None, kind: str = "", db: Session = Depends(get_db)):
+           weekday: int | None = None, kind: str = "", geo: str = "", place: str = "", db: Session = Depends(get_db)):
     """The stored videos the analysis uses, page by page, with filters (length in seconds, both ends included;
     hour_from <= IST hour < hour_to; weekday 0 = Monday). Also returns the totals of the matching videos."""
     ensure_topics(db)
@@ -430,6 +468,10 @@ def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start
         w.append(YtVideo.weekday == weekday)
     if kind:
         w.append(YtVideo.kind.in_(kind.split(",")))
+    if geo:
+        w.append(YtVideo.geo == geo)
+    if place:
+        w.append(YtVideo.place == place)
     order = {"views": YtVideo.views.desc(), "newest": YtVideo.published.desc(), "oldest": YtVideo.published.asc(),
              "likes": YtVideo.likes.desc(), "comments": YtVideo.comments.desc(),
              "actions": (YtVideo.likes + YtVideo.comments).desc()}.get(sort, YtVideo.views.desc())
@@ -441,7 +483,7 @@ def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start
         {"channel": v.channel, "title": v.title, "url": v.url, "published_utc": v.published.isoformat(), "day": v.day.isoformat(),
          "hour": v.hour, "minute": (v.published + IST).minute, "fmt": v.fmt, "topic": v.topic, "length_s": v.length_s,
          "views": v.views, "likes": v.likes, "comments": v.comments, "subscribers": v.subscribers, "upload_id": v.upload_id,
-         "shape": v.shape, "kind": v.kind} for v in rows]}
+         "shape": v.shape, "kind": v.kind, "geo": v.geo, "place": v.place} for v in rows]}
 
 
 SH.on_change = lambda: _cache.clear()

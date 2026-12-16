@@ -43,6 +43,9 @@ def setup_database():
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN topic VARCHAR(16)"))
         if "shape" not in cols:
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN shape VARCHAR(1)"))
+        for col, typ in (("geo", "VARCHAR(10)"), ("place", "VARCHAR(40)"), ("topic_v", "INTEGER")):
+            if col not in cols:
+                con.execute(text(f"ALTER TABLE yt_videos ADD COLUMN {col} {typ}"))
         if "kind" not in cols:
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN kind VARCHAR(12)"))
         if "fmt_guess" not in cols:
@@ -380,6 +383,8 @@ def update_segment(key: str, item: SegmentIn, db: Session = Depends(get_db)):
 
 app.include_router(YT.router)
 app.include_router(YT.SH.router)
+from . import viral as VIRAL
+app.include_router(VIRAL.router)
 
 
 # ---------- one-service hosting (Render) ----------

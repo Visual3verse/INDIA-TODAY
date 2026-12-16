@@ -242,52 +242,56 @@ export function CategoryNumbers({ M, d, t0 }) {
   );
 }
 
-/** Dashboard top: the overall trend, all formats and each format, day by day or week by week. */
+/** Dashboard top: the overall trend for every channel, all formats or one, day by day or week by week. */
+const LINE_COLORS = ['#111111', '#3E6FA8', '#C08A2E', '#2F9A7E', '#8A5FA8', '#0EA5E9', '#9333EA', '#65A30D', '#DB2777', '#78716C', '#F59E0B', '#14B8A6'];
 function DashTrend({ Ms }) {
   const { lang } = useLang();
   const ref = useRef(null);
-  const M0 = Ms.short;
-  const [ch, setCh] = useState(M0.P);
+  const M0 = Ms.short, P = M0.P;
+  const [fs, setFs] = useState('all');
   const [mk, setMk] = useState('v');
   const [g, setG] = useState('day');
+  const [hidden, setHidden] = useState(() => new Set());
   const ms = METRICS(lang);
   const [, mlabel, get, show] = ms.find(m => m[0] === mk) || ms[0];
+  const chans = [P, ...M0.rivals.slice().sort((a, b) => FMTS.reduce((x, f) => x + (Ms[f].tot[b]?.v || 0), 0) - FMTS.reduce((x, f) => x + (Ms[f].tot[a]?.v || 0), 0))];
+  const color = Object.fromEntries(chans.map((n, i) => [n, n === P ? '#CB0F22' : LINE_COLORS[(i - 1) % LINE_COLORS.length]]));
   const days = M0.days.filter(day => M0.names.some(n => FMTS.some(f => Ms[f].byDay[n]?.[day])));
   const periods = g === 'day' ? days.map(day => ({ key: day, label: dayLabel(day, lang), days: [day] }))
     : Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7)).map((ds, i) => ({ key: ds[0], label: `${tx(lang, 'Wk', 'हफ़्ता')} ${i + 1} · ${dayLabel(ds[0], lang)}`, days: ds }));
-  const agg = (f, ds) => ds.reduce((o, day) => { const x = Ms[f].byDay[ch]?.[day]; if (x) { o.n += x.n; o.v += x.v; o.l += x.l; o.c += x.c; } return o; }, { n: 0, v: 0, l: 0, c: 0 });
-  const rows = periods.map(p => {
-    const parts = Object.fromEntries(FMTS.map(f => [f, agg(f, p.days)]));
-    const all = FMTS.reduce((o, f) => ({ n: o.n + parts[f].n, v: o.v + parts[f].v, l: o.l + parts[f].l, c: o.c + parts[f].c }), { n: 0, v: 0, l: 0, c: 0 });
-    return { label: p.label, key: p.key, all: get(all), short: get(parts.short), video: get(parts.video), live: get(parts.live) };
-  });
-  const lines = [['all', tx(lang, 'All formats', 'सभी फ़ॉर्मेट'), '#111'], ...FMTS.map(f => [f, fName(f, lang), FMT[f][2]])];
-  const first = rows.slice(0, 7), last = rows.slice(-7);
+  const fl = fs === 'all' ? FMTS : [fs];
+  const agg = (n, ds) => ds.reduce((o, day) => { fl.forEach(f => { const x = Ms[f].byDay[n]?.[day]; if (x) { o.n += x.n; o.v += x.v; o.l += x.l; o.c += x.c; } }); return o; }, { n: 0, v: 0, l: 0, c: 0 });
+  const rows = periods.map(p => Object.fromEntries([['label', p.label], ...chans.map(n => [n, get(agg(n, p.days))])]));
   const avg = (xs, k) => { const v = xs.map(r => r[k]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  const change = k => { const a = avg(first, k), b = avg(last, k); return a && b !== null ? (b / a - 1) * 100 : null; };
-  const cols = [{ k: 'label', label: g === 'day' ? tx(lang, 'Day', 'दिन') : tx(lang, 'Week', 'हफ़्ता'), num: false }, ...lines.map(([k, l]) => ({ k, label: `${l} · ${mlabel}` }))];
+  const span = g === 'day' ? 7 : 1;
+  const change = k => { const a = avg(rows.slice(0, span), k), b = avg(rows.slice(-span), k); return a && b !== null ? (b / a - 1) * 100 : null; };
+  const toggle = n => setHidden(h => { const x = new Set(h); x.has(n) ? x.delete(n) : x.add(n); return x; });
+  const fname = fs === 'all' ? tx(lang, 'All formats', 'सभी फ़ॉर्मेट') : fName(fs, lang);
+  const cols = [{ k: 'label', label: g === 'day' ? tx(lang, 'Day', 'दिन') : tx(lang, 'Week', 'हफ़्ता'), num: false }, ...chans.map(n => ({ k: n, label: n }))];
   return (
     <section className="sx-panel" ref={ref}>
-      <header className="sx-h"><h2>{tx(lang, `Overall trend · ${ch} · ${mlabel}`, `कुल रुझान · ${ch} · ${mlabel}`)}</h2>
+      <header className="sx-h"><h2>{tx(lang, `Overall trend · every channel · ${fname} · ${mlabel}`, `कुल रुझान · हर चैनल · ${fname} · ${mlabel}`)}</h2>
         <div className="row no-export" style={{ gap: 8, alignItems: 'center' }}>
-          <select className="sx-select" value={ch} onChange={e => setCh(e.target.value)}>{[M0.P, ...M0.rivals].map(n => <option key={n}>{n}</option>)}</select>
+          <div className="sx-switch">{[['all', tx(lang, 'All formats', 'सभी फ़ॉर्मेट')], ...FMTS.map(f => [f, fName(f, lang)])].map(([k, l]) => <button key={k} aria-pressed={fs === k} onClick={() => setFs(k)}>{l}</button>)}</div>
           <div className="sx-switch">{[['day', tx(lang, 'Day', 'दिन')], ['week', tx(lang, 'Week', 'हफ़्ता')]].map(([k, l]) => <button key={k} aria-pressed={g === k} onClick={() => setG(k)}>{l}</button>)}</div>
-          <TableBtn title={`${ch} · ${mlabel} · ${g}`} columns={cols} rows={rows} small={false} />
+          <TableBtn title={`${fname} · ${mlabel} · ${g}`} columns={cols} rows={rows} small={false} />
           <Png /></div></header>
       <div className="sx-switch sx-sort no-export">{ms.map(([k, label]) => <button key={k} aria-pressed={mk === k} onClick={() => setMk(k)}>{label}</button>)}</div>
-      <div className="tr-chips">{lines.map(([k, l, c]) => { const ch2 = change(k); return (
-        <span key={k} style={{ '--lc': c }}><i />{l}{ch2 !== null && <b className={ch2 >= 0 ? 'up' : 'down'}>{ch2 >= 0 ? '▲' : '▼'} {Math.abs(Math.round(ch2))}%</b>}</span>); })}
-        <em>{tx(lang, g === 'day' ? 'change: last 7 days vs first 7 days' : 'change: last weeks vs first weeks', g === 'day' ? 'बदलाव: आख़िरी 7 दिन बनाम पहले 7 दिन' : 'बदलाव: आख़िरी हफ़्ते बनाम पहले हफ़्ते')}</em></div>
-      <ResponsiveContainer width="100%" height={300}>
+      <div className="tr-chips">{chans.map(n => { const c = change(n); return (
+        <button key={n} className={'tr-ch' + (hidden.has(n) ? ' off' : '') + (n === P ? ' us' : '')} style={{ '--lc': color[n] }} onClick={() => toggle(n)} title={tx(lang, 'Click to hide or show', 'छिपाने या दिखाने के लिए क्लिक करें')}>
+          <i />{n}{c !== null && <b className={c >= 0 ? 'up' : 'down'}>{c >= 0 ? '▲' : '▼'}{Math.abs(Math.round(c))}%</b>}</button>); })}
+        <span className="tr-acts no-export"><button onClick={() => setHidden(new Set())}>{tx(lang, 'Show all', 'सभी दिखाएँ')}</button><button onClick={() => setHidden(new Set(chans.filter(n => n !== P)))}>{tx(lang, 'Only Aaj Tak', 'सिर्फ़ आज तक')}</button></span>
+        <em>{tx(lang, g === 'day' ? '▲▼ last 7 days vs first 7 days' : '▲▼ last week vs first week', g === 'day' ? '▲▼ आख़िरी 7 दिन बनाम पहले 7 दिन' : '▲▼ आख़िरी हफ़्ता बनाम पहला हफ़्ता')}</em></div>
+      <ResponsiveContainer width="100%" height={340}>
         <LineChart data={rows} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid stroke="#EEE" vertical={false} />
           <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6B7280' }} interval={g === 'day' ? 2 : 0} />
           <YAxis tick={{ fontSize: 11, fill: '#6B7280' }} tickFormatter={v => show(v)} width={56} />
-          <Tooltip formatter={(v, name) => [show(v), name]} />
-          {lines.map(([k, l, c]) => <Line key={k} dataKey={k} name={l} stroke={c} strokeWidth={k === 'all' ? 3 : 2} strokeDasharray={k === 'all' ? '6 3' : undefined} dot={false} isAnimationActive={false} />)}
+          <Tooltip formatter={(v, name) => [show(v), name]} itemSorter={it => -(it.value || 0)} />
+          {chans.filter(n => !hidden.has(n)).map(n => <Line key={n} dataKey={n} name={n} stroke={color[n]} strokeWidth={n === P ? 3.5 : 1.6} strokeOpacity={n === P ? 1 : 0.8} dot={false} isAnimationActive={false} />)}
         </LineChart>
       </ResponsiveContainer>
-      <div className="sx-sub">{tx(lang, 'Views, likes and comments belong to the videos posted that day or week (counted when the file was made), so the last days look lower.', 'व्यूज़, लाइक और कमेंट उस दिन या हफ़्ते पोस्ट हुए वीडियो के हैं (फ़ाइल बनने तक), इसलिए आख़िरी दिन कम दिखते हैं।')}</div>
+      <div className="sx-sub">{tx(lang, 'Each line is one channel’s own videos. Views, likes and comments belong to the videos posted that day or week (counted when the file was made), so the last days look lower.', 'हर रेखा एक चैनल के अपने वीडियो हैं। व्यूज़, लाइक और कमेंट उस दिन या हफ़्ते पोस्ट हुए वीडियो के हैं (फ़ाइल बनने तक), इसलिए आख़िरी दिन कम दिखते हैं।')}</div>
     </section>
   );
 }

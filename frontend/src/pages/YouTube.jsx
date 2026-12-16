@@ -12,6 +12,8 @@ import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
 import { DrillProvider, useDrill } from './YtDrill.jsx';
 import KindsTab from './YtKinds.jsx';
+import LocalTab from './YtLocal.jsx';
+import ViralTab from './YtViral.jsx';
 import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab, ViewsNumbers, setPeriodDays } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
@@ -36,6 +38,8 @@ const SECTIONS = [
   ['video', 'Long form', 'लंबे वीडियो'],
   ['live', 'Live', 'लाइव'],
   ['kinds', 'Live & Long form', 'लाइव और लंबे वीडियो'],
+  ['viral', 'Viral news', 'वायरल खबरें'],
+  ['local', 'Local news', 'स्थानीय खबरें'],
   ['daily', 'Daily', 'रोज़ाना'],
   ['length', 'Video length', 'वीडियो की लंबाई'],
 ];
@@ -172,6 +176,8 @@ export default function YouTube({ meta }) {
       {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
       {sec === 'daily' && <DailyTab Ms={Ms} />}
       {sec === 'kinds' && <KindsTab d={d} Ms={Ms} />}
+      {sec === 'local' && <LocalTab d={d} Ms={Ms} />}
+      {sec === 'viral' && <ViralTab range={range} d={d} P={P} />}
       {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </DrillProvider>
   );
