@@ -51,8 +51,9 @@ export function Sidebar({ route, meta, seg, plat, open }) {
         <div className="nav-head">{t('navAnalysis')}</div>
         {has ? (
           <>
-            {(meta.segments || []).map(s => link('/analysis/' + s.key, s.primary.replace(/ \(IN\)$/, ''),
+            {(meta.segments || []).map(s => link('/scoreboard/' + s.key, s.primary.replace(/ \(IN\)$/, ''),
               <span className="muted small" style={{ marginLeft: 'auto', fontWeight: 600 }}>{lang === 'hi' ? s.name_hi : s.name_en}</span>))}
+            {link('/analysis/' + (seg || 'english'), lang === 'hi' ? 'विस्तृत विश्लेषण' : 'Detailed analysis')}
             {link('/explore', lang === 'hi' ? 'कैटेगरी और कीवर्ड' : 'Categories & keywords')}
             <div className="nav-head">{lang === 'hi' ? 'प्लेटफ़ॉर्म के हिसाब से' : 'By platform'}</div>
             {PLAT_LINKS.map(([k, en, hi, c]) => (

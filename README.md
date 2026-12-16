@@ -64,6 +64,21 @@ No month or other input is needed to convert. The month is chosen when you appro
 - You approve an upload for a month. Only one upload per month can be approved: approving another one for the same month replaces it, so a month is never counted twice.
 - In the analysis, "Private" and "n/a" values are skipped. They are never treated as 0.
 
+## Scoreboard (first page of each comparison)
+
+INDIA TODAY · English, Aaj Tak · Hindi and Business Today · Business each open a **Scoreboard**. It is the easy view for leadership: league tables, not complex charts.
+
+- **Medal table:** our position on every platform × measure (followers, engagement, video views, posts). It shows 🥇🥈🥉, ▲/▼ moves since last month, and how many first, second and third places we have.
+- Pick a platform, then a tab:
+  - **League tables:** every channel ranked, with a medal or position, its move since last month, a bar, the value and the % change. Our row is red. It shows the top 10, or all, and our row always appears.
+  - **Growth speed:** who is catching us and whom we are catching. It shows the follower gap and the months to close it at this month's speed, plus leagues for followers gained, follower growth %, engagement change % and video views change %.
+  - **Content efficiency:** a verdict box (we post more or less than the typical rival, and does each post earn more or less), plus leagues for engagement per post, views per post, engagement per 1,000 followers and posts per day.
+  - **Video & reels:** videos or reels posted, video or reel views, views per video or reel, and videos as a % of posts (YouTube: likes per video).
+  - **Best & worst months:** our best and worst month per measure, months at #1, #1 streak, and a win–loss record against each rival.
+- Every table has **⤓ PNG** and the page has **Download data**. **Detailed analysis →** opens the full analysis page.
+
+Day-wise and week-wise views are not included. Shareablee files have no dates, so they would need one export per day or week.
+
 ## Social Media Analysis (approved months only)
 
 There is one page per comparison: **INDIA TODAY** (English), **Aaj Tak** (Hindi) and **Business Today** (Business).

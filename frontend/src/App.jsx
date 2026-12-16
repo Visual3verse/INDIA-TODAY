@@ -10,6 +10,7 @@ import Sets from './pages/Sets.jsx';
 import Social from './pages/Social.jsx';
 import Trends from './pages/Trends.jsx';
 import Explore from './pages/Explore.jsx';
+import Scoreboard from './pages/Scoreboard.jsx';
 import Channel from './pages/Channel.jsx';
 import Settings from './pages/Settings.jsx';
 
@@ -43,15 +44,16 @@ function Shell() {
   }, [meta, lang]);
 
   const parts = hash.split('/').filter(Boolean).map(decodeURIComponent);
-  const first = parts[0] || (meta?.months?.length ? 'analysis' : 'upload');
-  const route = '/' + (first === 'analysis' ? `analysis/${parts[1] || 'english'}` : first === 'platform' ? `platform/${parts[1]}` : first);
+  const first = parts[0] || (meta?.months?.length ? 'scoreboard' : 'upload');
+  const route = '/' + (first === 'scoreboard' ? `scoreboard/${parts[1] || 'english'}` : first === 'analysis' ? `analysis/${parts[1] || 'english'}` : first === 'platform' ? `platform/${parts[1]}` : first);
   const plat = first === 'platform' ? parts[1] : first === 'trends' ? parts[2] : null;
-  const seg = first === 'analysis' || first === 'trends' ? parts[1] : first === 'platform' ? parts[2] : null;
+  const seg = first === 'analysis' || first === 'trends' || first === 'scoreboard' ? parts[1] : first === 'platform' ? parts[2] : null;
   let page;
   if (!meta) page = <div className="loading">…</div>;
   else if (first === 'uploads') page = <History onChanged={refresh} />;
   else if (first === 'sets') page = <Sets />;
   else if (first === 'analysis') page = <Social key={parts[1]} meta={meta} segKey={parts[1] || 'english'} view={parts[2]} />;
+  else if (first === 'scoreboard') page = <Scoreboard key={'s:' + (parts[1] || 'english')} meta={meta} segKey={parts[1] || 'english'} />;
   else if (first === 'explore') page = <Explore meta={meta} mode0={parts[1]} arg0={parts[2]} />;
   else if (first === 'trends') page = <Trends key={'t:' + (parts[1] || 'english')} meta={meta} segKey={parts[1] || 'english'} view={parts[2] || 'facebook'} />;
   else if (first === 'platform') page = <Social key={'p:' + (parts[2] || 'english')} meta={meta} segKey={parts[2] || 'english'} view={parts[1]} platformPage />;

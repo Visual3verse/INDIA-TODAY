@@ -93,6 +93,7 @@ export default function Social({ meta, segKey, channel, view, platformPage, quer
             </label>
           )}
           <MonthSelect months={meta.months} value={month} onChange={setMonth} />
+          {!query && !channel && <a className="btn" href={`#/scoreboard/${model.key || segKey}`}>{tx(lang, '← Scoreboard', '← स्कोरबोर्ड')}</a>}
           <DownloadData name={`social_media_analysis_${short(P).replace(/[^a-z0-9]+/gi, '_')}${vp ? '_' + vp.toLowerCase() : ''}`} rows={flat} />
         </div>
       </div>

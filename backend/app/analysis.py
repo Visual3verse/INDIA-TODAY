@@ -170,6 +170,7 @@ def matrix(db: Session, key: str | None, month: str | None, primary: str | None 
             "history": {n: {p: {k: [D.kpi(x, n, p, k) for x in hist] for k in ("followers", "engagement", "views", "posts")}
                             for p in PLATFORMS} for n in names},
             "raw": {n: dict(sorted(D.vals.get((m, n), {}).items())) for n in names},
+        "raw_prev": {n: dict(sorted(D.vals.get((prev, n), {}).items())) for n in names} if prev else {},
             "metric_platform": {x: platform_of(x) for x in sorted({k for n in names for k in D.vals.get((m, n), {})})},
         }
     seg = next((s for s in segs if s.key == key), None)
@@ -202,6 +203,7 @@ def matrix(db: Session, key: str | None, month: str | None, primary: str | None 
         "history": {n: {p: {k: [D.kpi(x, n, p, k) for x in hist] for k in ("followers", "engagement", "views", "posts")}
                         for p in PLATFORMS} for n in names},
         "raw": {n: dict(sorted(D.vals.get((m, n), {}).items())) for n in names},
+        "raw_prev": {n: dict(sorted(D.vals.get((prev, n), {}).items())) for n in names} if prev else {},
         "metric_platform": {x: platform_of(x) for x in sorted({k for n in names for k in D.vals.get((m, n), {})})},
     }
 
