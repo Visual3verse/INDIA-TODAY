@@ -66,7 +66,7 @@ export function useListCtl({ limit0 = 'all', order0 = 'desc', natural = false } 
   const [limit, setLimit] = useState(limit0);
   const [order, setOrder] = useState(order0);
   const orders = [...(natural ? [['natural', tx(lang, 'Length order', 'लंबाई के क्रम')]] : []),
-    ['desc', tx(lang, 'Most first', 'ज़्यादा पहले')], ['asc', tx(lang, 'Least first', 'कम पहले')], ['az', 'A–Z']];
+    ['desc', tx(lang, 'Most first', 'ज़्यादा पहले')], ['asc', tx(lang, 'Least first', 'कम पहले')]];
   const ctl = (
     <div className="lc no-export" onClick={e => e.stopPropagation()}>
       <div className="lc-g">{[5, 10, 15, 'all'].map(x => <button key={x} aria-pressed={limit === x} onClick={() => setLimit(x)}>{x === 'all' ? tx(lang, 'All', 'सभी') : tx(lang, `Top ${x}`, `टॉप ${x}`)}</button>)}</div>
@@ -81,7 +81,6 @@ export function useListCtl({ limit0 = 'all', order0 = 'desc', natural = false } 
     const extra = limit === 'all' ? [] : ranked.slice(limit).filter(keep);
     let pick = [...top, ...extra];
     if (order === 'asc') pick = pick.sort((a, b) => (a.v ?? Infinity) - (b.v ?? Infinity));
-    else if (order === 'az') pick = pick.sort((a, b) => String(a.name).localeCompare(String(b.name)));
     else if (order === 'natural') { const pos = new Map(rows.map((r, i) => [r, i])); pick = pick.sort((a, b) => pos.get(a) - pos.get(b)); }
     return { rows: pick, cut: extra.length ? new Set(extra.map(r => r.name)) : new Set(), hidden: ranked.length - top.length };
   };
