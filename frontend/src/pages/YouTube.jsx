@@ -806,8 +806,8 @@ function FormatPage({ f, M, d, on, range, sub, setSub, perM, cat0, open }) {
     <>
       <div className="fp-head" style={{ '--fc': FMT[f][2] }}>
         <div><div className="fp-kick">{M.P} · YouTube</div><h2>{name}</h2>
-          <div className="fp-def">{{ short: tx(lang, 'Videos up to 60 s, or up to 3 min tagged #shorts', '60 सेकंड तक के वीडियो, या #shorts वाले 3 मिनट तक'),
-            video: tx(lang, 'Regular uploads that are not Shorts or live streams', 'शॉर्ट्स और लाइव के अलावा सामान्य अपलोड'),
+          <div className="fp-def">{{ short: tx(lang, 'Vertical videos (checked with YouTube); videos not checked yet: up to 60 s, or up to 3 min tagged #shorts', 'वर्टिकल वीडियो (YouTube से जाँचे); बिना जाँच वाले: 60 सेकंड तक, या #shorts वाले 3 मिनट तक'),
+            video: tx(lang, 'Horizontal uploads that are not live streams', 'लाइव के अलावा हॉरिज़ॉन्टल अपलोड'),
             live: tx(lang, 'Live streams: no length in the file, or 20 min+ with LIVE in the title', 'लाइव स्ट्रीम: फ़ाइल में लंबाई नहीं, या शीर्षक में LIVE के साथ 20 मिनट+')}[f]}</div></div>
         <div className="fp-subs">{SUBS.map(([id, en, hi]) => <button key={id} aria-pressed={sub === id} onClick={() => setSub(id)}>{lang === 'hi' ? hi : en}</button>)}</div>
       </div>

@@ -20,6 +20,9 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://shareablee:shareablee@db:5432/shareablee
+      # YouTube Data API key for the Shorts (vertical video) check. Put YT_API_KEY=... in a .env file
+      # next to this file (never committed); Docker Compose reads it from there.
+      YT_API_KEY: ${YT_API_KEY:-}
     depends_on:
       db: { condition: service_healthy }
 

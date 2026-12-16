@@ -862,3 +862,10 @@ td.pickc { cursor: pointer; } td.pickc:hover { outline: 2px solid var(--ink); ou
 .sx-h { position: relative; }
 .lc { align-items: center; width: 100%; }
 .sx-3 > div, .sx-col > .sx-mini { align-self: start; background: #fff; }
+/* shorts check */
+.sc-prog { display: flex; align-items: center; gap: 12px; margin: 6px 0 12px; font-size: 13px; font-weight: 700; }
+.sc-bar { flex: 1; height: 10px; background: #F1F1F3; border-radius: 5px; overflow: hidden; } .sc-bar i { display: block; height: 100%; background: #8A5FA8; transition: width .4s; }
+.sc-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.sc-nums div { background: #FAFAFA; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; }
+.sc-nums span { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--g500); } .sc-nums b { font-size: 22px; }
+@media (max-width: 800px) { .sc-nums { grid-template-columns: 1fr 1fr; } }

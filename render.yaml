@@ -11,6 +11,8 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      - key: YT_API_KEY        # YouTube Data API key for the Shorts check: set it in the Render dashboard
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: india-today-db

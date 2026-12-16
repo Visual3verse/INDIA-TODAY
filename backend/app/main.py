@@ -37,9 +37,14 @@ def setup_database():
     if "source" not in {c["name"] for c in inspect(engine).get_columns("runs")}:   # databases made before this column
         with engine.begin() as con:
             con.execute(text("ALTER TABLE runs ADD COLUMN source VARCHAR(10) NOT NULL DEFAULT 'raw'"))
-    if "topic" not in {c["name"] for c in inspect(engine).get_columns("yt_videos")}:   # YouTube videos stored before topics
-        with engine.begin() as con:
+    cols = {c["name"] for c in inspect(engine).get_columns("yt_videos")}
+    with engine.begin() as con:                        # YouTube videos stored before these columns existed
+        if "topic" not in cols:
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN topic VARCHAR(16)"))
+        if "shape" not in cols:
+            con.execute(text("ALTER TABLE yt_videos ADD COLUMN shape VARCHAR(1)"))
+        if "fmt_guess" not in cols:
+            con.execute(text("ALTER TABLE yt_videos ADD COLUMN fmt_guess VARCHAR(6)"))
     with SessionLocal() as db:            # first run: load the Competitor Set list
         if not db.scalar(select(func.count()).select_from(CompetitorSet)) and SEED_FILE.exists():
             for n, c in T.read_mapping_file(SEED_FILE.read_bytes()).items():
@@ -372,6 +377,7 @@ def update_segment(key: str, item: SegmentIn, db: Session = Depends(get_db)):
 
 
 app.include_router(YT.router)
+app.include_router(YT.SH.router)
 
 
 # ---------- one-service hosting (Render) ----------

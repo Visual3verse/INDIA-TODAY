@@ -117,6 +117,7 @@ export default function YtUpload() {
         )}
       </div>
 
+      {list?.length > 0 && <ShortsCheck />}
       {list?.length > 0 && <DataInUse key={view + ':' + (list?.length || 0)} uploads={list} upload0={view} />}
     </>
   );
@@ -195,6 +196,50 @@ function DataInUse({ uploads, upload0 }) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+
+/** Shorts check: which videos are vertical, asked from the official YouTube Data API. */
+function ShortsCheck() {
+  const { lang } = useLang();
+  const [st, setSt] = useState(null);
+  const [err, setErr] = useState('');
+  const load = () => api('/api/yt/shapes').then(setSt).catch(e => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!st?.running) return;
+    const t = setInterval(load, 2500);
+    return () => clearInterval(t);
+  }, [st?.running]);
+  const startCheck = () => api('/api/yt/shapes/start', { method: 'POST' }).then(setSt).catch(e => setErr(e.message));
+  if (!st) return null;
+  const pct = st.todo ? Math.round(st.done / st.todo * 100) : 0;
+  const checked = st.vertical + st.horizontal + st.unavailable;
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <div className="card-head">
+        <div><h3>{tx(lang, 'Shorts check (vertical videos)', 'शॉर्ट्स जाँच (वर्टिकल वीडियो)')}</h3>
+          <div className="card-sub">{tx(lang, 'A Short is a vertical video. The app asks the official YouTube Data API for each video’s shape (only public video IDs are sent) and then counts Shorts and Long videos by shape. Live stays Live. Videos not checked yet use the length rule. It runs by itself after each upload.',
+            'शॉर्ट वर्टिकल वीडियो होता है। ऐप आधिकारिक YouTube Data API से हर वीडियो का आकार पूछता है (सिर्फ़ सार्वजनिक वीडियो ID भेजी जाती हैं) और फिर आकार से शॉर्ट्स और लंबे वीडियो गिनता है। लाइव, लाइव ही रहता है। जिन वीडियो की जाँच नहीं हुई, उनमें लंबाई का नियम लगता है। हर अपलोड के बाद यह अपने आप चलता है।')}</div></div>
+        {st.has_key && !st.running && st.unchecked > 0 && <button className="btn primary" onClick={startCheck}>{tx(lang, `Check ${st.unchecked.toLocaleString('en-US')} videos`, `${st.unchecked.toLocaleString('en-US')} वीडियो जाँचें`)}</button>}
+      </div>
+      {!st.has_key && <p className="notice small">{tx(lang, 'No YouTube API key on this server. Add YT_API_KEY (see README) to turn the check on.', 'इस सर्वर पर YouTube API key नहीं है। जाँच चालू करने के लिए YT_API_KEY जोड़ें (README देखें)।')}</p>}
+      {st.running && (
+        <div className="sc-prog"><div className="sc-bar"><i style={{ width: `${pct}%` }} /></div>
+          <span>{tx(lang, `Checking… ${st.done.toLocaleString('en-US')} of ${st.todo.toLocaleString('en-US')} (${pct}%)`, `जाँच हो रही है… ${st.todo.toLocaleString('en-US')} में ${st.done.toLocaleString('en-US')} (${pct}%)`)}</span></div>
+      )}
+      {st.error && <p className="msg err">{tx(lang, 'The check stopped: ', 'जाँच रुक गई: ')}{st.error}{/quota/i.test(st.error) ? tx(lang, ' — the free daily limit is used up; try again tomorrow, it continues where it stopped.', ' — मुफ़्त दैनिक सीमा पूरी; कल फिर चलाएँ, यह वहीं से आगे बढ़ेगी।') : ''}</p>}
+      {err && <p className="msg err">{err}</p>}
+      <div className="sc-nums">
+        <div><span>{tx(lang, 'Vertical = Shorts', 'वर्टिकल = शॉर्ट्स')}</span><b>{st.vertical.toLocaleString('en-US')}</b></div>
+        <div><span>{tx(lang, 'Horizontal = Long videos', 'हॉरिज़ॉन्टल = लंबे वीडियो')}</span><b>{st.horizontal.toLocaleString('en-US')}</b></div>
+        <div><span>{tx(lang, 'Not on YouTube any more', 'अब YouTube पर नहीं')}</span><b>{st.unavailable.toLocaleString('en-US')}</b></div>
+        <div><span>{tx(lang, 'Not checked yet', 'अभी जाँच नहीं')}</span><b>{st.running ? '…' : (st.unchecked ?? 0).toLocaleString('en-US')}</b></div>
+      </div>
+      {checked > 0 && <p className="small" style={{ marginTop: 10 }}>{tx(lang, `Corrected by the check: ${st.now_short.toLocaleString('en-US')} videos the length rule counted as Long videos are vertical, now Shorts; ${st.now_long.toLocaleString('en-US')} counted as Shorts are horizontal, now Long videos.`,
+        `जाँच से सुधरे: लंबाई के नियम से लंबे गिने गए ${st.now_short.toLocaleString('en-US')} वीडियो वर्टिकल हैं, अब शॉर्ट्स; शॉर्ट्स गिने गए ${st.now_long.toLocaleString('en-US')} हॉरिज़ॉन्टल हैं, अब लंबे वीडियो।`)}</p>}
     </div>
   );
 }

@@ -103,6 +103,8 @@ class YtVideo(Base):
     weekday: Mapped[int] = mapped_column(Integer)                    # 0 = Monday
     fmt: Mapped[str] = mapped_column(String(6))                      # short | video | live
     topic: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)   # from the title, see topics.py
+    shape: Mapped[str | None] = mapped_column(String(1), nullable=True, index=True)    # YouTube player: v vertical, h horizontal, x unavailable
+    fmt_guess: Mapped[str | None] = mapped_column(String(6), nullable=True)            # format from length/title, before the shape check
     length_s: Mapped[int] = mapped_column(Integer)
     views: Mapped[int] = mapped_column(BigInteger)
     likes: Mapped[int] = mapped_column(BigInteger)

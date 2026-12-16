@@ -153,3 +153,50 @@ def test_upload_and_analysis(client):
     assert client.post("/api/yt/upload", files={"file": ("x.csv", b"a,b")}).status_code == 400
     client.delete(f"/api/yt/uploads/{ups[0]['id']}")
     assert len(client.get("/api/yt/uploads").json()) == 1
+
+
+def test_shorts_check(client, monkeypatch):
+    """Vertical videos become Shorts, horizontal ones Long videos; Live stays Live; no key, no check."""
+    from app import shapes as SH
+    for u in client.get("/api/yt/uploads").json():
+        client.delete(f"/api/yt/uploads/{u['id']}")
+    monkeypatch.delenv("YT_API_KEY", raising=False)
+    f = make_file({"Aaj Tak": [
+        ("Aaj Tak (IN)", "https://www.youtube.com/watch?v=AAAAAAAAAA1", "clip", 100, 1, 0, 30, "2026-11-05T05:00:00Z", 1),    # rule: short, really horizontal
+        ("Aaj Tak (IN)", "https://www.youtube.com/watch?v=AAAAAAAAAA2", "story", 200, 2, 0, 120, "2026-11-05T05:00:00Z", 1),  # rule: video, really vertical
+        ("Aaj Tak (IN)", "https://www.youtube.com/watch?v=AAAAAAAAAA3", "LIVE TV", 300, 3, 0, 0, "2026-11-05T05:00:00Z", 1),  # live: not checked
+        ("Aaj Tak (IN)", "https://www.youtube.com/watch?v=AAAAAAAAAA4", "gone", 400, 4, 0, 30, "2026-11-05T05:00:00Z", 1),    # not on YouTube any more
+    ]})
+    assert client.post("/api/yt/upload", files={"file": ("s.xlsx", f)}).status_code == 200
+    st = client.get("/api/yt/shapes").json()
+    assert st["has_key"] is False and st["unchecked"] == 3
+    assert client.post("/api/yt/shapes/start").status_code == 400
+
+    asked = []
+    def fake(ids, key):
+        asked.append(list(ids))
+        return {"AAAAAAAAAA1": "h", "AAAAAAAAAA2": "v"}
+    monkeypatch.setattr(SH, "fetch_shapes", fake)
+    monkeypatch.setenv("YT_API_KEY", "test-key")
+    assert SH.start(background=False)
+    assert sorted(asked[0]) == ["AAAAAAAAAA1", "AAAAAAAAAA2", "AAAAAAAAAA4"]
+    st = client.get("/api/yt/shapes").json()
+    assert (st["vertical"], st["horizontal"], st["unavailable"], st["unchecked"]) == (1, 1, 1, 0)
+    assert (st["now_short"], st["now_long"]) == (1, 1) and st["error"] is None
+    rows = {r["url"][-1]: r for r in client.get("/api/yt/videos?limit=10").json()["rows"]}
+    assert rows["1"]["fmt"] == "video" and rows["2"]["fmt"] == "short" and rows["3"]["fmt"] == "live" and rows["4"]["fmt"] == "short"
+    assert rows["2"]["shape"] == "v" and rows["3"]["shape"] is None
+    d = client.get("/api/yt/data").json()
+    assert {(f, n) for c, day, f, t, n, *_ in d["days"]} == {("video", 1), ("short", 2), ("live", 1)}
+
+    # an API error (e.g. daily quota used up) stops the check and is reported
+    def broken(ids, key):
+        raise RuntimeError("YouTube API 403 quotaExceeded")
+    monkeypatch.setattr(SH, "fetch_shapes", broken)
+    client.post("/api/yt/upload", files={"file": ("t.xlsx", make_file({"Aaj Tak": [
+        ("Aaj Tak (IN)", "https://www.youtube.com/watch?v=AAAAAAAAAA5", "x", 1, 0, 0, 20, "2026-11-06T05:00:00Z", 1)]}))})
+    SH.STATE["running"] = False
+    SH.start(background=False)
+    st = client.get("/api/yt/shapes").json()
+    assert "quotaExceeded" in st["error"] and st["unchecked"] == 1
+    assert SH.video_id("https://youtu.be/N4pnAdZNejk") == "N4pnAdZNejk" and SH.video_id("https://www.youtube.com/shorts/N4pnAdZNejk") == "N4pnAdZNejk"

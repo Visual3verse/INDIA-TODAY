@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from .db import get_db
 from .models import YtUpload, YtVideo
 from .topics import TOPIC_NAMES, topic_of
+from . import shapes as SH
 
 router = APIRouter(prefix="/api/yt")
 IST = timedelta(hours=5, minutes=30)
@@ -142,9 +143,10 @@ def save(db: Session, filename: str, videos: list[dict]) -> dict:
     db.add(up)
     db.flush()
     for i in range(0, len(videos), 5000):
-        db.execute(insert(YtVideo), [dict(v, upload_id=up.id) for v in videos[i:i + 5000]])
+        db.execute(insert(YtVideo), [dict(v, upload_id=up.id, fmt_guess=v["fmt"]) for v in videos[i:i + 5000]])
     db.commit()
     _cache.clear()
+    SH.start()                      # Shorts check for the new videos (only when a YouTube API key is set)
     return upload_summary(db, up)
 
 
@@ -432,4 +434,8 @@ def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start
     return {"total": total, "sums": {"views": int(tv or 0), "likes": int(tl or 0), "comments": int(tc or 0)}, "offset": offset, "channels": chans, "topic_names": TOPIC_NAMES, "rows": [
         {"channel": v.channel, "title": v.title, "url": v.url, "published_utc": v.published.isoformat(), "day": v.day.isoformat(),
          "hour": v.hour, "minute": (v.published + IST).minute, "fmt": v.fmt, "topic": v.topic, "length_s": v.length_s,
-         "views": v.views, "likes": v.likes, "comments": v.comments, "subscribers": v.subscribers, "upload_id": v.upload_id} for v in rows]}
+         "views": v.views, "likes": v.likes, "comments": v.comments, "subscribers": v.subscribers, "upload_id": v.upload_id,
+         "shape": v.shape} for v in rows]}
+
+
+SH.on_change = lambda: _cache.clear()
