@@ -1001,3 +1001,6 @@ td.pickc { cursor: pointer; } td.pickc:hover { outline: 2px solid var(--ink); ou
 .ft-fmt { display: inline-flex; align-items: center; gap: 6px; color: var(--fc); font-size: 12px; } .ft-fmt i { width: 10px; height: 10px; border-radius: 2px; background: var(--fc); }
 .ft.one td.n { min-width: 200px; }
 .ft-bar { display: inline-block; width: 110px; height: 8px; background: #F1F1F3; border-radius: 4px; margin-right: 10px; vertical-align: middle; overflow: hidden; } .ft-bar i { display: block; height: 100%; }
+/* one category in depth */
+.cf-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 18px; margin-bottom: 16px; border-radius: 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--fc) 14%, #fff), #fff 70%); border: 1px solid var(--border); border-left: 6px solid var(--fc); }
+.cf-head h2 { margin: 2px 0; font-size: 26px; font-weight: 900; color: var(--fc); } .cf-head > .vv { margin-left: auto; }

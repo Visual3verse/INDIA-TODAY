@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useLang } from '../i18n.jsx';
 import { tx } from '../components/Bits.jsx';
-import { FMT, FMTS, Periods, catTotals, dayLabel, num } from './YouTube.jsx';
+import { FMT, FMTS, Periods, build, catTotals, dayLabel, num } from './YouTube.jsx';
 import { ViewVideos, useDrill } from './YtDrill.jsx';
 import { savePng } from '../components/Charts.jsx';
 import { DashTypes } from './YtKinds.jsx';
@@ -194,10 +194,10 @@ export function FormatNumbers({ M }) {
 /** Categories in one format: ours sorted, and one click shows every channel in that category. */
 export function CategoryNumbers({ M, d, t0 }) {
   const { lang } = useLang();
-  const drill = useDrill();
   const f = M.fmt, P = M.P;
   const [by, setBy] = useState('n');
-  const [t, setT] = useState(t0 || null);
+  const [t, setT0] = useState(t0 || null);
+  const setT = k => setT0(k);
   const C = useMemo(() => catTotals(d, M.names, f), [d, M.names, f]);
   const tn = Object.fromEntries((d.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
   const M5 = METRICS(lang), G = Object.fromEntries(M5.map(([k, , get]) => [k, get]));
@@ -206,38 +206,67 @@ export function CategoryNumbers({ M, d, t0 }) {
   const keys = LC.apply(allKeys.map(k => ({ k, name: tn[k] || k, v: G[by](C[k][P]) ?? 0 }))).rows.map(r => r.k);
   const max = k => Math.max(1e-9, ...allKeys.map(x => G[k](C[x][P]) ?? 0));
   const sel = t && C[t] ? t : null;
+  if (sel) return <CategoryFocus M={M} d={d} t={sel} name={tn[sel] || sel} C={C[sel]} back={() => setT(null)} />;
+  return (
+    <section className="sx-panel">
+      <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
+        <div className="sx-switch"><span>{tx(lang, 'Sort by', 'क्रम')}</span>{METRICS(lang).map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div></header>
+      <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, 'Click a category to open it: every channel, day by day, and its videos.', 'कैटेगरी खोलने के लिए क्लिक करें: हर चैनल, दिन-ब-दिन, और उसके वीडियो।')}</div>
+      {LC.ctl}
+      <div className="sx-cats">
+        <div className="sx-cat sx-cat-h"><span>{tx(lang, 'Category', 'कैटेगरी')}</span>{METRICS(lang).map(([k, label]) => <span key={k}>{label}</span>)}</div>
+        {keys.map(k => (
+          <button key={k} className="sx-cat" onClick={() => setT(k)}>
+            <span className="sx-cat-n">{tn[k] || k} <span className="vv-arrow">›</span></span>
+            {M5.map(([m, , get, show]) => (
+              <span key={m} className="sx-cell"><i style={{ width: `${(get(C[k][P]) ?? 0) / max(m) * 100}%`, background: FMT[f][2] }} /><b title={exact(m, get(C[k][P]))}>{show(get(C[k][P]))}</b></span>
+            ))}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** One category, in depth: our numbers, every channel (table and charts), day / week / month, videos. */
+function CategoryFocus({ M, d, t, name, C, back }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const f = M.fmt, P = M.P;
+  const MT = useMemo(() => build(d, P, new Set(M.names), t, f), [d, P, M.names, t, f]);
+  const headRef = useRef(null);
+  React.useEffect(() => {                       // land on the category itself, not the top of the page
+    const el = headRef.current;
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' });
+  }, [t, f]);
+  const share = C[P].n && M.tot[P].n ? (C[P].n / M.tot[P].n * 100).toFixed(1) : null;
   return (
     <>
+      <div className="cf-head" ref={headRef} style={{ '--fc': FMT[f][2] }}>
+        <button className="btn" onClick={back}>← {tx(lang, 'All categories', 'सभी कैटेगरी')}</button>
+        <div><div className="fp-kick">{P} · {fName(f, lang)} · {tx(lang, 'category', 'कैटेगरी')}</div><h2>{name}</h2>
+          {share && <div className="fp-def">{tx(lang, `${share}% of our ${fName(f, lang).toLowerCase()} posts`, `हमारी ${fName(f, lang)} पोस्ट का ${share}%`)}</div>}</div>
+        <button className="vv" onClick={() => drill({ channel: P, fmt: f, topic: t, title: `${P} · ${name} · ${fName(f, lang)}` })}>{tx(lang, 'Our videos ›', 'हमारे वीडियो ›')}</button>
+      </div>
       <section className="sx-panel">
-        <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
-          <div className="sx-switch"><span>{tx(lang, 'Sort by', 'क्रम')}</span>{METRICS(lang).map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div></header>
-        <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, 'Click a category to see every channel in it.', 'हर चैनल देखने के लिए कैटेगरी पर क्लिक करें।')}</div>
-        {LC.ctl}
-        <div className="sx-cats">
-          <div className="sx-cat sx-cat-h"><span>{tx(lang, 'Category', 'कैटेगरी')}</span>{METRICS(lang).map(([k, label]) => <span key={k}>{label}</span>)}</div>
-          {keys.map(k => (
-            <button key={k} className={'sx-cat' + (sel === k ? ' on' : '')} onClick={() => setT(sel === k ? null : k)}>
-              <span className="sx-cat-n">{tn[k] || k}</span>
-              {M5.map(([m, , get, show]) => (
-                <span key={m} className="sx-cell"><i style={{ width: `${(get(C[k][P]) ?? 0) / max(m) * 100}%`, background: FMT[f][2] }} /><b title={exact(m, get(C[k][P]))}>{show(get(C[k][P]))}</b></span>
-              ))}
-            </button>
+        <header className="sx-h"><Png /><h2>{P} · {name} · {fName(f, lang)}</h2></header>
+        <BigNumbers M={{ P, tot: { [P]: C[P] } }} drill={{ channel: P, fmt: f, topic: t, title: `${P} · ${name} · ${fName(f, lang)}` }} />
+      </section>
+      <ChannelTable M={M} title={tx(lang, `Every channel · ${name} · ${fName(f, lang)}`, `हर चैनल · ${name} · ${fName(f, lang)}`)}
+        rowsOf={() => M.names.map(n => ({ name: n, o: C[n], f: { topic: t } }))} />
+      <section className="sx-panel">
+        <header className="sx-h"><Png /><h2>{tx(lang, `Every channel · ${name} · charts`, `हर चैनल · ${name} · चार्ट`)}</h2>
+          <span className="sx-sub">{tx(lang, 'Click a channel to see its videos in this category', 'इस कैटेगरी में चैनल के वीडियो के लिए क्लिक करें')}</span></header>
+        <div className="sx-3">
+          {METRICS(lang).map(([k, label, get, show]) => (
+            <div key={k}><h3 className="sx-mh">{name} · {label}</h3>
+              <SortedBars title={`${name} · ${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(C[n]) }))} P={P} color={FMT[f][2]} show={show}
+                onPick={n => drill({ channel: n, fmt: f, topic: t, title: `${n} · ${name} · ${fName(f, lang)}` })} /></div>
           ))}
         </div>
       </section>
-      {sel && (
-        <section className="sx-panel" id="sx-cat-detail">
-          <header className="sx-h"><Png /><h2>{tn[sel]} · {fName(f, lang)}</h2><button className="sx-x" onClick={() => setT(null)}>✕</button></header>
-          <BigNumbers M={{ P, tot: { [P]: C[sel][P] } }} drill={{ channel: P, fmt: f, topic: sel, title: `${P} · ${tn[sel]} · ${fName(f, lang)}` }} />
-          <div className="sx-3" style={{ marginTop: 14 }}>
-            {METRICS(lang).map(([k, label, get, show]) => (
-              <div key={k}><h3 className="sx-mh">{tn[sel]} · {label}</h3>
-                <SortedBars title={`${tn[sel]} · ${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(C[sel][n]) }))} P={P} color={FMT[f][2]} show={show}
-                  onPick={n => drill({ channel: n, fmt: f, topic: sel, title: `${n} · ${tn[sel]} · ${fName(f, lang)}` })} /></div>
-            ))}
-          </div>
-        </section>
-      )}
+      <h3 style={{ margin: '6px 0 10px' }}>{tx(lang, `${name}: day, week and month · every channel`, `${name}: दिन, हफ़्ता और महीना · हर चैनल`)}</h3>
+      <Periods key={'cf' + t + f} M={MT} m0="n" />
     </>
   );
 }
