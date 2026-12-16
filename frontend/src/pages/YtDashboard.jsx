@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { useLang } from '../i18n.jsx';
 import { tx } from '../components/Bits.jsx';
 import { median, ranks } from '../analytics.js';
-import { FMT, FMTS, act, catTotals, dayLabel, div, hourLabel, num } from './YouTube.jsx';
+import { FMT, FMTS, act, catTotals, dayLabel, div, hourLabel, num, pc, shares } from './YouTube.jsx';
 
 /* The main YouTube dashboard. Everything is split into Shorts, Long videos and Live; the only
    number for the whole channel is subscribers. Every block opens its detail in the format's tab. */
@@ -49,7 +49,7 @@ export default function Dashboard({ Ms, d, open }) {
   const tn = Object.fromEntries((d.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
   const subs = rankOf(M0.names, n => M0.info[n].subscribers ?? null, P);
   const ourN = f => Ms[f].tot[P].n;
-  const allN = FMTS.reduce((a, f) => a + ourN(f), 0) || 1;
+  const fsh = Object.fromEntries(FMTS.map((f, i) => [f, shares(FMTS.map(ourN))[i]]));      // adds up to 100.0
 
   return (
     <div className="db">
@@ -67,7 +67,7 @@ export default function Dashboard({ Ms, d, open }) {
             return (
               <button key={f} className="db-meter" onClick={() => open(f)} style={{ borderTop: `4px solid ${FMT[f][2]}` }}>
                 <span className="db-meter-l" style={{ color: '#fff' }}>{fName(f, lang)}</span>
-                <span className="db-meter-s">{tx(lang, `${Math.round(ourN(f) / allN * 100)}% of our videos · ${cnt(ourN(f))}`, `हमारे वीडियो का ${Math.round(ourN(f) / allN * 100)}% · ${cnt(ourN(f))}`)}</span>
+                <span className="db-meter-s">{tx(lang, `${pc(fsh[f])} of our videos · ${cnt(ourN(f))} of ${cnt(FMTS.reduce((a, x) => a + ourN(x), 0))}`, `हमारे वीडियो का ${pc(fsh[f])} · ${cnt(FMTS.reduce((a, x) => a + ourN(x), 0))} में ${cnt(ourN(f))}`)}</span>
                 <span className="db-meter-row"><small>{tx(lang, 'Views', 'व्यूज़')}</small><b>{num(M.tot[P].v)}</b><em className={posClass(v.r, v.of)}>{ord(v.r)}</em></span>
                 <Track r={v.r} of={v.of} light />
                 <span className="db-meter-row"><small>{tx(lang, 'Views / video', 'व्यूज़ / वीडियो')}</small><b>{num(div(M.tot[P].v, M.tot[P].n))}</b><em className={posClass(pv.r, pv.of)}>{ord(pv.r)}</em></span>
@@ -101,15 +101,16 @@ function Answers({ Ms, d, tn, open }) {
         const ms = MEAS.map(([k, en, hi, get]) => ({ k, name: lang === 'hi' ? hi : en, ...rankOf(M.names, n => get(M, n), P) })).filter(x => x.r);
         const best = [...ms].sort((a, b) => a.r - b.r)[0], worst = [...ms].sort((a, b) => b.r - a.r)[0];
         const C = catTotals(d, M.names, f);
-        const cats = Object.keys(C).filter(k => k !== 'other' && C[k][P].n >= 10).map(k => ({ k, ...rankOf(M.names, n => C[k][n].v || null, P), share: div(C[k][P].v * 100, M.tot[P].v) }));
+        const ks = Object.keys(C), sh = shares(ks.map(k => C[k][P].v));
+        const cats = ks.map((k, i) => ({ k, i })).filter(({ k }) => k !== 'other' && C[k][P].n >= 10).map(({ k, i }) => ({ k, ...rankOf(M.names, n => C[k][n].v || null, P), share: sh[i] }));
         const bestCat = [...cats].sort((a, b) => a.r - b.r || b.share - a.share)[0];
         const weakCat = [...cats].filter(x => x.share >= 3).sort((a, b) => b.r - a.r || b.share - a.share)[0];
         const hrs = Array.from({ length: 24 }, (_, h) => ({ h, n: M.hr[P][h].n, pv: div(M.hr[P][h].v, M.hr[P][h].n) })).filter(x => x.n >= 10).sort((a, b) => b.pv - a.pv);
         const cards = [
           [tx(lang, 'Strongest', 'सबसे मज़बूत'), best?.name, best && tx(lang, `#${best.r} of ${N}`, `${N} में #${best.r}`), posClass(best?.r, N), () => open(f, 'overview')],
           [tx(lang, 'Lacking', 'कमज़ोर'), worst?.name, worst && tx(lang, `#${worst.r} of ${N}`, `${N} में #${worst.r}`), posClass(worst?.r, N), () => open(f, 'deep')],
-          [tx(lang, 'Best category', 'सबसे अच्छी कैटेगरी'), bestCat ? tn[bestCat.k] : '–', bestCat && tx(lang, `#${bestCat.r} on views · ${Math.round(bestCat.share)}% of our views`, `व्यूज़ में #${bestCat.r} · हमारे व्यूज़ का ${Math.round(bestCat.share)}%`), posClass(bestCat?.r, N), () => open(f, 'categories', null, bestCat?.k)],
-          [tx(lang, 'Weakest big category', 'सबसे कमज़ोर बड़ी कैटेगरी'), weakCat ? tn[weakCat.k] : '–', weakCat && tx(lang, `#${weakCat.r} on views · ${Math.round(weakCat.share)}% of our views`, `व्यूज़ में #${weakCat.r} · हमारे व्यूज़ का ${Math.round(weakCat.share)}%`), posClass(weakCat?.r, N), () => open(f, 'categories', null, weakCat?.k)],
+          [tx(lang, 'Best category', 'सबसे अच्छी कैटेगरी'), bestCat ? tn[bestCat.k] : '–', bestCat && tx(lang, `#${bestCat.r} on views · ${pc(bestCat.share)} of our ${fName(f, lang).toLowerCase()} views`, `व्यूज़ में #${bestCat.r} · हमारे ${fName(f, lang)} व्यूज़ का ${pc(bestCat.share)}`), posClass(bestCat?.r, N), () => open(f, 'categories', null, bestCat?.k)],
+          [tx(lang, 'Weakest big category', 'सबसे कमज़ोर बड़ी कैटेगरी'), weakCat ? tn[weakCat.k] : '–', weakCat && tx(lang, `#${weakCat.r} on views · ${pc(weakCat.share)} of our ${fName(f, lang).toLowerCase()} views`, `व्यूज़ में #${weakCat.r} · हमारे ${fName(f, lang)} व्यूज़ का ${pc(weakCat.share)}`), posClass(weakCat?.r, N), () => open(f, 'categories', null, weakCat?.k)],
           [tx(lang, 'Best time to post', 'पोस्ट का सबसे अच्छा समय'), hrs[0] ? `${hourLabel(hrs[0].h)} IST` : '–', hrs[0] && tx(lang, `${num(hrs[0].pv)} views per video`, `${num(hrs[0].pv)} प्रति वीडियो व्यूज़`), 'mid', () => open(f, 'time')],
         ];
         return (
@@ -179,10 +180,11 @@ function Categories({ Ms, d, tn, open }) {
   const get = { v: o => o.v || null, a: o => (o.l + o.c) || null, pv: o => div(o.v, o.n), n: o => o.n || null }[k];
   const fm = k === 'n' ? cnt : num;
   const mname = (CAT_VIEW.find(x => x[0] === k) || [])[lang === 'hi' ? 2 : 1];
+  const sh = Object.fromEntries(Object.keys(C).map((t, i, ks) => [t, shares(ks.map(x => C[x][P].v))[i]]));
   const rows = Object.keys(C).filter(t => C[t][P].n).map(t => {
     const r = rankOf(M.names, n => get(C[t][n]), P);
     const lead = M.names.find(n => r.map[n] === 1);
-    return { t, r, lead, us: get(C[t][P]), leadV: lead ? get(C[t][lead]) : null, share: div(C[t][P].v * 100, M.tot[P].v) };
+    return { t, r, lead, us: get(C[t][P]), leadV: lead ? get(C[t][lead]) : null, share: sh[t] };
   }).sort((a, b) => b.share - a.share);
   const maxShare = Math.max(1, ...rows.map(x => x.share));
   return (
@@ -198,7 +200,7 @@ function Categories({ Ms, d, tn, open }) {
         {rows.map(x => (
           <button key={x.t} className="db-lad" onClick={() => open(f, 'categories', null, x.t)}>
             <span className="db-lad-n">{tn[x.t]}</span>
-            <span className="db-share"><i style={{ width: `${x.share / maxShare * 100}%`, background: FMT[f][2] }} /><b>{Math.round(x.share)}%</b></span>
+            <span className="db-share"><i style={{ width: `${x.share / maxShare * 100}%`, background: FMT[f][2] }} /><b>{pc(x.share)}</b></span>
             <span className="db-lad-t"><Track r={x.r.r} of={x.r.of} /><b className={posClass(x.r.r, x.r.of)}>{ord(x.r.r)}</b></span>
             <span className="n"><b>{fm(x.us)}</b></span>
             <span className="db-lad-lead">{x.r.r === 1 ? <em>{tx(lang, 'We lead', 'हम आगे')}</em> : <>{x.lead} <small>{fm(x.leadV)}</small></>}</span>

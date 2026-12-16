@@ -56,6 +56,19 @@ const monthName = (ym, lang) => new Date(ym + '-01T00:00:00Z').toLocaleDateStrin
 export const num = v => (v === null || v === undefined ? '–' : compact(v));
 export const div = (a, b) => (b ? a / b : null);
 
+/** Shares of a whole, to one decimal, that always add up to exactly 100 (largest remainder rounding).
+    Rounding each share on its own can give 101% or 99%. */
+export function shares(values) {
+  const total = values.reduce((a, v) => a + (v || 0), 0);
+  if (!total) return values.map(() => 0);
+  const raw = values.map(v => (v || 0) / total * 1000);                 // tenths of a percent
+  const out = raw.map(Math.floor);
+  let left = 1000 - out.reduce((a, v) => a + v, 0);
+  raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { out[i] += 1; left -= 1; } });
+  return out.map(v => v / 10);
+}
+export const pc = v => `${(v ?? 0).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+
 /** Our channel is always Aaj Tak (Hindi). */
 export const OURS = 'Aaj Tak';
 const pickPrimary = names => names.find(n => n.toLowerCase() === OURS.toLowerCase()) || names[0];
@@ -698,10 +711,11 @@ function Categories({ M, d, on, range, t0 = null }) {
   const f = isCount ? (v => (v === null ? '–' : v.toLocaleString('en-US'))) : num;
   const mname = lang === 'hi' ? hi : en;
   const ourV = M.tot[P].v || 1;
+  const sh = Object.fromEntries(keys.map((k, i) => [k, shares(keys.map(x => C[x][P].v))[i]]));
   const info = keys.map(k => {
     const rk = ranks(M.names, n => get(C[k][n])), rv = ranks(M.names, n => C[k][n].v || null);
     const lead = M.names.find(n => rv.map[n] === 1);
-    return { k, us: C[k][P], share: C[k][P].v / ourV * 100, rank: rk.map[P], of: rk.of, vrank: rv.map[P], vof: rv.of, lead, leadV: lead ? C[k][lead].v : 0 };
+    return { k, us: C[k][P], share: sh[k], rank: rk.map[P], of: rk.of, vrank: rv.map[P], vof: rv.of, lead, leadV: lead ? C[k][lead].v : 0 };
   }).filter(x => x.us.n || x.of);
   const byShare = [...info].filter(x => x.k !== 'other').sort((a, b) => b.share - a.share);
   const good = info.filter(x => x.k !== 'other' && x.vrank && x.vrank <= 3 && x.us.n >= 20).sort((a, b) => a.vrank - b.vrank);
@@ -710,8 +724,8 @@ function Categories({ M, d, on, range, t0 = null }) {
   return (
     <>
       <ul className="takeaways">
-        {byShare[0] && <li className="good">{tx(lang, `Trending most for us: ${names[byShare[0].k]} — ${Math.round(byShare[0].share)}% of our views (${num(byShare[0].us.v)} from ${byShare[0].us.n.toLocaleString('en-US')} videos), #${byShare[0].vrank} of ${byShare[0].vof} channels.`,
-          `हमारे लिए सबसे ज़्यादा ट्रेंडिंग: ${names[byShare[0].k]} — हमारे व्यूज़ का ${Math.round(byShare[0].share)}% (${byShare[0].us.n.toLocaleString('en-US')} वीडियो से ${num(byShare[0].us.v)}), ${byShare[0].vof} चैनलों में #${byShare[0].vrank}।`)}</li>}
+        {byShare[0] && <li className="good">{tx(lang, `Trending most for us: ${names[byShare[0].k]} — ${pc(byShare[0].share)} of our views (${num(byShare[0].us.v)} from ${byShare[0].us.n.toLocaleString('en-US')} videos), #${byShare[0].vrank} of ${byShare[0].vof} channels.`,
+          `हमारे लिए सबसे ज़्यादा ट्रेंडिंग: ${names[byShare[0].k]} — हमारे व्यूज़ का ${pc(byShare[0].share)} (${byShare[0].us.n.toLocaleString('en-US')} वीडियो से ${num(byShare[0].us.v)}), ${byShare[0].vof} चैनलों में #${byShare[0].vrank}।`)}</li>}
         {good.length > 0 && <li className="good">{tx(lang, `Doing well (top 3 on views): ${good.map(x => `${names[x.k]} #${x.vrank}`).join(', ')}.`, `अच्छा कर रहे हैं (व्यूज़ में टॉप 3): ${good.map(x => `${names[x.k]} #${x.vrank}`).join(', ')}।`)}</li>}
         {weak.length > 0 && <li className="bad">{tx(lang, `Lacking (bottom half on views): ${weak.map(x => `${names[x.k]} #${x.vrank} (#1 ${x.lead}: ${num(x.leadV)} vs our ${num(x.us.v)})`).join(' · ')}.`,
           `कमज़ोर (व्यूज़ में नीचे के आधे): ${weak.map(x => `${names[x.k]} #${x.vrank} (#1 ${x.lead}: ${num(x.leadV)}, हमारे ${num(x.us.v)})`).join(' · ')}।`)}</li>}
@@ -722,7 +736,7 @@ function Categories({ M, d, on, range, t0 = null }) {
         {[...info].sort((a, b) => b.us.v - a.us.v).map(x => (
           <button key={x.k} className={'cat st tier-' + (x.vrank ? tierOf(x.vrank, x.vof) : 'mid')} onClick={() => setT(x.k)}>
             <div className="cat-head"><span className="yt-st-label">{names[x.k]}</span><span className="st-rank">#{x.vrank ?? '–'}<small> / {x.vof}</small></span></div>
-            <div className="cat-share">{tx(lang, `${Math.round(x.share)}% of our views`, `हमारे व्यूज़ का ${Math.round(x.share)}%`)}</div>
+            <div className="cat-share">{tx(lang, `${pc(x.share)} of our ${FMT[M.fmt][0].toLowerCase()} views`, `हमारे ${FMT[M.fmt][1]} व्यूज़ का ${pc(x.share)}`)}</div>
             <div className="cat-nums">
               <div><small>{tx(lang, 'Views', 'व्यूज़')}</small><b>{num(x.us.v)}</b></div>
               <div><small>{tx(lang, 'Videos', 'वीडियो')}</small><b>{x.us.n.toLocaleString('en-US')}</b></div>
@@ -971,8 +985,8 @@ function DeepAnalysis({ M, range }) {
             : <li className="muted">{tx(lang, 'No clear gap.', 'कोई साफ़ कमी नहीं।')}</li>}</ul>
           {overpost.length > 0 && <>
             <h4>{tx(lang, 'Effort not paying off', 'मेहनत का फ़ायदा नहीं')}</h4>
-            <ul>{overpost.map(r => <Item key={r.key} r={r}>{tx(lang, `${Math.round(r.us.share)}% of our videos (typical competitor ${Math.round(r.mk.share)}%) but our middle video is ${num(r.us.med)}, ${times(r.liftV)} our usual`,
-              `हमारे ${Math.round(r.us.share)}% वीडियो (आम प्रतिस्पर्धी ${Math.round(r.mk.share)}%), पर बीच वाला वीडियो ${num(r.us.med)}, हमारे आम का ${times(r.liftV)}`)}</Item>)}</ul></>}
+            <ul>{overpost.map(r => <Item key={r.key} r={r}>{tx(lang, `${pc(r.us.share)} of our videos (typical competitor ${pc(r.mk.share)}) but our middle video is ${num(r.us.med)}, ${times(r.liftV)} our usual`,
+              `हमारे ${pc(r.us.share)} वीडियो (आम प्रतिस्पर्धी ${pc(r.mk.share)}), पर बीच वाला वीडियो ${num(r.us.med)}, हमारे आम का ${times(r.liftV)}`)}</Item>)}</ul></>}
         </section>
       </div>
 
