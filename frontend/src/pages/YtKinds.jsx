@@ -192,7 +192,7 @@ export default function KindsTab({ d, Ms }) {
   );
 }
 
-/** Dashboard block: posts by type for Aaj Tak (large) and every channel. */
+/** Dashboard block: All posts · Shorts · Long form (no live) · Live, for Aaj Tak (large) and every channel. */
 export function DashTypes({ d, Ms, open }) {
   const { lang } = useLang();
   const drill = useDrill();
@@ -200,42 +200,61 @@ export function DashTypes({ d, Ms, open }) {
   const [by, setBy] = useState('posts');
   const ref = React.useRef(null);
   const T = useMemo(() => {
-    const t = Object.fromEntries(names.map(n => [n, Object.fromEntries([['posts', 0], ...B.map(b => [b[0], 0])])]));
+    const t = Object.fromEntries(names.map(n => [n, { posts: 0, short: 0, upload: 0, premiere: 0, saved: 0, nosave: 0, now: 0 }]));
     (d.kinds || []).forEach(([c, k, f, n]) => { if (t[c]) { t[c][bucket(k, f)] += n; t[c].posts += n; } });
+    Object.values(t).forEach(o => { o.long = o.upload + o.premiere; o.live = o.saved + o.nosave + o.now; });
     return t;
   }, [d, names]);
-  const cols = [['posts', tx(lang, 'All posts', 'सभी पोस्ट'), '#111', {}], ...B.map(b => [b[0], lang === 'hi' ? b[2] : (b[0] === 'upload' ? 'Simple long uploads' : b[1]), b[3], b[4]])];
+  // main groups and what each is made of
+  const MAIN = [
+    ['posts', tx(lang, 'All posts', 'सभी पोस्ट'), '#111', {}, []],
+    ['short', tx(lang, 'Shorts', 'शॉर्ट्स'), '#8A5FA8', { fmt: 'short' }, []],
+    ['long', tx(lang, 'Long form (no live)', 'लंबे वीडियो (लाइव के बिना)'), '#3E6FA8', { fmt: 'video' },
+      [['upload', tx(lang, 'normal uploads', 'सामान्य अपलोड'), { fmt: 'video', kind: 'upload' }], ['premiere', tx(lang, 'premieres', 'प्रीमियर'), { fmt: 'video', kind: 'premiere' }]]],
+    ['live', tx(lang, 'Live', 'लाइव'), '#C08A2E', { kind: 'stream,nosave,live_now,upcoming' },
+      [['saved', tx(lang, 'kept as video', 'वीडियो के रूप में रखे'), { kind: 'stream' }], ['nosave', tx(lang, 'not saved', 'सेव नहीं'), { kind: 'nosave' }], ['now', tx(lang, 'live now', 'अभी लाइव'), { kind: 'live_now,upcoming' }]]],
+  ];
+  const cols = MAIN.flatMap(([k, label, c, f, parts]) => [[k, label, c, f, false], ...parts.map(([pk, pl, pf]) => [pk, pl, c, pf, true])]);
   const rows = [...names].sort((a, b) => (a === P ? -1 : b === P ? 1 : T[b][by] - T[a][by]));
   const us = T[P];
+  const pct = (a, b) => `${((a || 0) / (b || 1) * 100).toFixed(1)}%`;
   return (
     <section className="sx-panel" ref={ref}>
-      <header className="sx-h"><h2>{tx(lang, 'Posts by type', 'प्रकार के हिसाब से पोस्ट')}</h2>
+      <header className="sx-h"><h2>{tx(lang, `${P} · posts by type`, `${P} · प्रकार के हिसाब से पोस्ट`)}</h2>
         <div className="row no-export" style={{ gap: 8 }}>
           <button className="sx-link" onClick={() => open('kinds')}>{tx(lang, 'Live & Long form analysis →', 'लाइव और लंबे वीडियो विश्लेषण →')}</button>
           <button className="png-b" onClick={() => savePng(ref.current, 'posts by type')}>⤓ PNG</button></div></header>
-      <div className="dt-big">
-        {cols.map(([k, label, c, f]) => (
-          <button key={k} className="dt-n" style={{ '--kc': c }} disabled={!us[k]} onClick={() => drill({ channel: P, ...f, title: `${P} · ${label}` })}>
-            <span>{label}</span><b>{(us[k] || 0).toLocaleString('en-US')}</b>
-            <em>{k === 'posts' ? tx(lang, `${P} · all formats`, `${P} · सभी फ़ॉर्मेट`) : `${((us[k] || 0) / (us.posts || 1) * 100).toFixed(1)}% ${tx(lang, 'of our posts', 'हमारी पोस्ट का')}`}</em>
-          </button>
+      <div className="dt4">
+        {MAIN.map(([k, label, c, f, parts]) => (
+          <div key={k} className="dt4-card" style={{ '--kc': c }}>
+            <button className="dt4-main" disabled={!us[k]} onClick={() => drill({ channel: P, ...f, title: `${P} · ${label}` })}>
+              <span>{label}</span><b>{(us[k] || 0).toLocaleString('en-US')}</b>
+              <em>{k === 'posts' ? tx(lang, 'Shorts + Long form + Live', 'शॉर्ट्स + लंबे वीडियो + लाइव') : tx(lang, `${pct(us[k], us.posts)} of our posts`, `हमारी पोस्ट का ${pct(us[k], us.posts)}`)}</em>
+            </button>
+            {parts.length > 0 && <div className="dt4-parts">{parts.map(([pk, pl, pf]) => (
+              <button key={pk} disabled={!us[pk]} onClick={() => drill({ channel: P, ...pf, title: `${P} · ${label} · ${pl}` })}>
+                <span>{pl}</span><b>{(us[pk] || 0).toLocaleString('en-US')}</b></button>))}</div>}
+          </div>
         ))}
       </div>
-      <div className="dt-stack">{B.map(b => us[b[0]] > 0 && <i key={b[0]} style={{ width: `${us[b[0]] / (us.posts || 1) * 100}%`, background: b[3] }} title={`${b[1]}: ${us[b[0]]}`} />)}</div>
+      <div className="dt-stack">{[['short', '#8A5FA8'], ['long', '#3E6FA8'], ['live', '#C08A2E']].map(([k, c]) => us[k] > 0 &&
+        <i key={k} style={{ width: `${us[k] / (us.posts || 1) * 100}%`, background: c }} title={`${k}: ${us[k]}`} />)}</div>
       <div className="table-wrap" style={{ maxHeight: 'none', marginTop: 12 }}>
-        <table className="kd-t">
-          <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{cols.map(([k, label, c]) => (
-            <th key={k} className={'n sortable' + (by === k ? ' on' : '')} onClick={() => setBy(k)}><i style={{ background: c }} />{label}{by === k ? ' ↓' : ''}</th>))}</tr></thead>
+        <table className="kd-t dt-t">
+          <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{cols.map(([k, label, c, , sub]) => (
+            <th key={k} className={'n sortable' + (by === k ? ' on' : '') + (sub ? ' sub' : '')} onClick={() => setBy(k)}>{!sub && <i style={{ background: c }} />}{sub ? `↳ ${label}` : label}{by === k ? ' ↓' : ''}</th>))}</tr></thead>
           <tbody>{rows.map(n => (
             <tr key={n} className={n === P ? 'ours' : ''}><td><b>{n}</b></td>
-              {cols.map(([k, label, , f]) => (
-                <td key={k} className="n kd-c" onClick={() => T[n][k] && drill({ channel: n, ...f, title: `${n} · ${label}` })}>
-                  {k !== 'posts' && T[n].posts ? <span className="muted small" style={{ fontWeight: 600, marginRight: 6 }}>{(T[n][k] / T[n].posts * 100).toFixed(1)}%</span> : null}
+              {cols.map(([k, label, , f, sub]) => (
+                <td key={k} className={'n kd-c' + (sub ? ' sub' : '')} onClick={() => T[n][k] && drill({ channel: n, ...f, title: `${n} · ${label}` })}>
+                  {k !== 'posts' && !sub && T[n].posts ? <span className="muted small" style={{ fontWeight: 600, marginRight: 6 }}>{pct(T[n][k], T[n].posts)}</span> : null}
                   {T[n][k].toLocaleString('en-US')}</td>
               ))}</tr>
           ))}</tbody>
         </table>
       </div>
+      <div className="sx-sub" style={{ marginTop: 8 }}>{tx(lang, 'Long form never includes live streams: a live stream kept on the channel as a video is counted under Live. Click any number to see the videos.',
+        'लंबे वीडियो में लाइव स्ट्रीम कभी शामिल नहीं: चैनल पर वीडियो के रूप में रखी लाइव स्ट्रीम लाइव में गिनी जाती है। वीडियो देखने के लिए किसी भी नंबर पर क्लिक करें।')}</div>
     </section>
   );
 }

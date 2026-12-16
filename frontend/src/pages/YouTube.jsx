@@ -27,13 +27,13 @@ export function YtLogo({ size = 22 }) {
   );
 }
 
-export const FMT = { short: ['Shorts', 'शॉर्ट्स', '#8A5FA8'], video: ['Long videos', 'लंबे वीडियो', '#3E6FA8'], live: ['Live', 'लाइव', '#C08A2E'] };
+export const FMT = { short: ['Shorts', 'शॉर्ट्स', '#8A5FA8'], video: ['Long form', 'लंबे वीडियो', '#3E6FA8'], live: ['Live', 'लाइव', '#C08A2E'] };
 export const FMTS = ['short', 'video', 'live'];
 const RIVAL = '#111111', TYPICAL = '#9CA3AF', RIVAL_BAR = '#52525B';
 const SECTIONS = [
   ['overview', 'Dashboard', 'डैशबोर्ड'],
   ['short', 'Shorts', 'शॉर्ट्स'],
-  ['video', 'Long videos', 'लंबे वीडियो'],
+  ['video', 'Long form', 'लंबे वीडियो'],
   ['live', 'Live', 'लाइव'],
   ['kinds', 'Live & Long form', 'लाइव और लंबे वीडियो'],
   ['daily', 'Daily', 'रोज़ाना'],

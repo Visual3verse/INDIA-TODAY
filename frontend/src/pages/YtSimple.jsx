@@ -247,7 +247,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
 
       <DashCategories Ms={Ms} d={d} open={open} />
       <DashLengths Ms={Ms} d={d} open={open} />
-      <div className="sx-sub">{tx(lang, `Subscribers is the only number for the whole channel. Everything else is counted separately for Shorts, Long videos and Live. Hover a number to see it in full.`,
+      <div className="sx-sub">{tx(lang, `Subscribers is the only number for the whole channel. Everything else is counted separately for Shorts, Long form and Live. Hover a number to see it in full.`,
         `सब्सक्राइबर ही पूरे चैनल का आँकड़ा है। बाकी सब शॉर्ट्स, लंबे वीडियो और लाइव के लिए अलग गिना गया है। पूरा आँकड़ा देखने के लिए नंबर पर माउस ले जाएँ।`)}</div>
       <section className="sx-panel">
         <header className="sx-h"><Png /><h2>{tx(lang, 'Subscribers · every channel', 'सब्सक्राइबर · हर चैनल')}</h2></header>

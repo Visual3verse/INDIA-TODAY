@@ -123,7 +123,7 @@ export default function YtUpload() {
   );
 }
 
-const FMTN = { short: ['Short', 'शॉर्ट'], video: ['Long video', 'लंबा वीडियो'], live: ['Live', 'लाइव'] };
+const FMTN = { short: ['Short', 'शॉर्ट'], video: ['Long form', 'लंबा वीडियो'], live: ['Live', 'लाइव'] };
 const SORTS = [['views', 'Most views', 'सबसे ज़्यादा व्यूज़'], ['actions', 'Most actions', 'सबसे ज़्यादा एक्शन'], ['likes', 'Most likes', 'सबसे ज़्यादा लाइक'],
   ['comments', 'Most comments', 'सबसे ज़्यादा कमेंट'], ['newest', 'Newest', 'सबसे नए'], ['oldest', 'Oldest', 'सबसे पुराने']];
 const PAGE = 50;
@@ -221,7 +221,7 @@ function ShortsCheck() {
     <div className="card" style={{ marginTop: 16 }}>
       <div className="card-head">
         <div><h3>{tx(lang, 'YouTube check: Shorts, uploads and live', 'YouTube जाँच: शॉर्ट्स, अपलोड और लाइव')}</h3>
-          <div className="card-sub">{tx(lang, 'A Short is a vertical video. The app asks the official YouTube Data API for each video’s shape (only public video IDs are sent) and then counts Shorts and Long videos by shape. Live stays Live. Videos not checked yet use the length rule. It runs by itself after each upload.',
+          <div className="card-sub">{tx(lang, 'A Short is a vertical video. The app asks the official YouTube Data API for each video’s shape (only public video IDs are sent) and then counts Shorts and Long form by shape. Live stays Live. Videos not checked yet use the length rule. It runs by itself after each upload.',
             'शॉर्ट वर्टिकल वीडियो होता है। ऐप आधिकारिक YouTube Data API से हर वीडियो का आकार पूछता है (सिर्फ़ सार्वजनिक वीडियो ID भेजी जाती हैं) और फिर आकार से शॉर्ट्स और लंबे वीडियो गिनता है। लाइव, लाइव ही रहता है। जिन वीडियो की जाँच नहीं हुई, उनमें लंबाई का नियम लगता है। हर अपलोड के बाद यह अपने आप चलता है।')}</div></div>
         {st.has_key && !st.running && st.unchecked > 0 && <button className="btn primary" onClick={startCheck}>{tx(lang, `Check ${st.unchecked.toLocaleString('en-US')} videos`, `${st.unchecked.toLocaleString('en-US')} वीडियो जाँचें`)}</button>}
       </div>
@@ -234,12 +234,12 @@ function ShortsCheck() {
       {err && <p className="msg err">{err}</p>}
       <div className="sc-nums">
         <div><span>{tx(lang, 'Vertical = Shorts', 'वर्टिकल = शॉर्ट्स')}</span><b>{st.vertical.toLocaleString('en-US')}</b></div>
-        <div><span>{tx(lang, 'Horizontal = Long videos', 'हॉरिज़ॉन्टल = लंबे वीडियो')}</span><b>{st.horizontal.toLocaleString('en-US')}</b></div>
+        <div><span>{tx(lang, 'Horizontal = Long form', 'हॉरिज़ॉन्टल = लंबे वीडियो')}</span><b>{st.horizontal.toLocaleString('en-US')}</b></div>
         <div><span>{tx(lang, 'Not on YouTube any more', 'अब YouTube पर नहीं')}</span><b>{st.unavailable.toLocaleString('en-US')}</b></div>
         <div><span>{tx(lang, 'Not checked yet', 'अभी जाँच नहीं')}</span><b>{st.running ? '…' : (st.unchecked ?? 0).toLocaleString('en-US')}</b></div>
       </div>
       {st.by_channel && <PostTypes per={st.by_channel} />}
-      {checked > 0 && <p className="small" style={{ marginTop: 10 }}>{tx(lang, `Corrected by the check: ${st.now_short.toLocaleString('en-US')} videos the length rule counted as Long videos are vertical, now Shorts; ${st.now_long.toLocaleString('en-US')} counted as Shorts are horizontal, now Long videos.`,
+      {checked > 0 && <p className="small" style={{ marginTop: 10 }}>{tx(lang, `Corrected by the check: ${st.now_short.toLocaleString('en-US')} videos the length rule counted as Long form are vertical, now Shorts; ${st.now_long.toLocaleString('en-US')} counted as Shorts are horizontal, now Long form.`,
         `जाँच से सुधरे: लंबाई के नियम से लंबे गिने गए ${st.now_short.toLocaleString('en-US')} वीडियो वर्टिकल हैं, अब शॉर्ट्स; शॉर्ट्स गिने गए ${st.now_long.toLocaleString('en-US')} हॉरिज़ॉन्टल हैं, अब लंबे वीडियो।`)}</p>}
     </div>
   );

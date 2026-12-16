@@ -9,7 +9,7 @@ import { tx } from '../components/Bits.jsx';
 const Ctx = createContext(null);
 export const useDrill = () => useContext(Ctx) || (() => {});
 
-const FMTN = { short: ['Shorts', 'शॉर्ट्स'], video: ['Long videos', 'लंबे वीडियो'], live: ['Live', 'लाइव'] };
+const FMTN = { short: ['Shorts', 'शॉर्ट्स'], video: ['Long form', 'लंबे वीडियो'], live: ['Live', 'लाइव'] };
 const SORTS = [['views', 'Most views', 'सबसे ज़्यादा व्यूज़'], ['likes', 'Most likes', 'सबसे ज़्यादा लाइक'], ['comments', 'Most comments', 'सबसे ज़्यादा कमेंट'],
   ['newest', 'Newest', 'सबसे नए'], ['oldest', 'Oldest', 'सबसे पुराने']];
 const PAGE = 50;

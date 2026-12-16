@@ -907,3 +907,18 @@ td.pickc { cursor: pointer; } td.pickc:hover { outline: 2px solid var(--ink); ou
 .dt-stack { display: flex; height: 12px; border-radius: 4px; overflow: hidden; gap: 2px; margin-top: 10px; background: #F4F4F5; } .dt-stack i { display: block; height: 100%; min-width: 2px; }
 @media (max-width: 1200px) { .dt-big { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .dt-big { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* dashboard: 4 post groups */
+.dt4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.dt4-card { border: 1px solid var(--border); border-top: 5px solid var(--kc); border-radius: 10px; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+.dt4-main { text-align: left; font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.dt4-main:hover:not(:disabled) { background: #FAFAFA; }
+.dt4-main span { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .05em; color: var(--kc); }
+.dt4-main b { font-size: 30px; font-weight: 900; line-height: 1.1; } .dt4-main em { font-style: normal; font-size: 12px; color: var(--g500); font-weight: 600; }
+.dt4-parts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 1px dashed var(--border); margin-top: auto; }
+.dt4-parts button { text-align: left; font: inherit; color: inherit; border: 0; background: #FAFAFA; cursor: pointer; padding: 8px 12px; display: flex; flex-direction: column; }
+.dt4-parts button + button { border-left: 1px solid #F1F1F3; } .dt4-parts button:hover:not(:disabled) { background: #F1F1F3; } .dt4-parts button:disabled { opacity: .55; cursor: default; }
+.dt4-parts span { font-size: 11px; font-weight: 700; color: var(--g500); } .dt4-parts b { font-size: 16px; }
+.dt-t th.sub, .dt-t td.sub { color: var(--g500); font-weight: 600; background: #FCFCFC; }
+@media (max-width: 1100px) { .dt4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .dt4 { grid-template-columns: 1fr; } }
+.dt4-parts span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
