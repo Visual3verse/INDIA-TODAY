@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, func
+from sqlalchemy import BigInteger, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -72,3 +72,38 @@ class GroupPrimary(Base):
 
     competitor_set: Mapped[str] = mapped_column(String(255), primary_key=True)
     channel: Mapped[str] = mapped_column(String(255))
+
+
+class YtUpload(Base):
+    """One YouTube content file (one sheet per channel, one row per video)."""
+    __tablename__ = "yt_uploads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    video_count: Mapped[int] = mapped_column(Integer)
+    channel_count: Mapped[int] = mapped_column(Integer)
+    replaced: Mapped[int] = mapped_column(Integer, default=0)        # videos already stored, now updated
+    day_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    day_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class YtVideo(Base):
+    """One YouTube video. Day, hour and weekday are in India time (IST) so day-wise views match the newsroom's day."""
+    __tablename__ = "yt_videos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    upload_id: Mapped[int] = mapped_column(ForeignKey("yt_uploads.id", ondelete="CASCADE"), index=True)
+    channel: Mapped[str] = mapped_column(String(120), index=True)
+    url: Mapped[str] = mapped_column(String(255), index=True)
+    title: Mapped[str] = mapped_column(String(400))
+    published: Mapped[datetime] = mapped_column(DateTime)           # UTC, as in the file
+    day: Mapped[date] = mapped_column(Date, index=True)              # IST
+    hour: Mapped[int] = mapped_column(Integer)                       # IST, 0–23
+    weekday: Mapped[int] = mapped_column(Integer)                    # 0 = Monday
+    fmt: Mapped[str] = mapped_column(String(6))                      # short | video | live
+    length_s: Mapped[int] = mapped_column(Integer)
+    views: Mapped[int] = mapped_column(BigInteger)
+    likes: Mapped[int] = mapped_column(BigInteger)
+    comments: Mapped[int] = mapped_column(BigInteger)
+    subscribers: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import analysis as A
 from . import transform as T
+from . import youtube as YT
 from .db import ROOT, Base, SessionLocal, engine, get_db
 from .models import CompetitorSet, MetricRow, Run, Segment
 
@@ -367,10 +368,22 @@ def update_segment(key: str, item: SegmentIn, db: Session = Depends(get_db)):
     return {"key": key, "sets": sets, "primary": seg.primary_channel}
 
 
+app.include_router(YT.router)
+
+
 # ---------- one-service hosting (Render) ----------
 # When STATIC_DIR is set (see the root Dockerfile), the built web pages are served from here too,
 # so the whole app runs as one web service. Locally, Docker Compose uses nginx instead.
 _static = os.getenv("STATIC_DIR")
 if _static and Path(_static).is_dir():
     from fastapi.staticfiles import StaticFiles
+
+    @app.middleware("http")
+    async def fresh_page(request, call_next):
+        """The page itself is always checked for a newer version; its hashed assets can be cached."""
+        resp = await call_next(request)
+        if not request.url.path.startswith(("/api/", "/assets/")):
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
     app.mount("/", StaticFiles(directory=_static, html=True), name="web")

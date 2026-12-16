@@ -13,6 +13,12 @@ import Explore from './pages/Explore.jsx';
 import Scoreboard from './pages/Scoreboard.jsx';
 import Channel from './pages/Channel.jsx';
 import Settings from './pages/Settings.jsx';
+import YouTube from './pages/YouTube.jsx';
+import YtUpload from './pages/YtUpload.jsx';
+
+/* The Shareablee conversion and its analysis are hidden for now (menu, home page, headlines).
+   Nothing is deleted: set this to true to show them again; their pages also still open by link. */
+export const SHOW_SHAREABLEE = false;
 
 const useHash = () => {
   const get = () => window.location.hash.slice(1) || '';
@@ -35,7 +41,7 @@ function Shell() {
   const refresh = useCallback(() => api('/api/meta').then(setMeta).catch(() => setMeta({ months: [], segments: [], channels: [] })), []);
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
-    if (!meta?.months?.length) { setTicker([]); return; }
+    if (!SHOW_SHAREABLEE || !meta?.months?.length) { setTicker([]); return; }
     Promise.all((meta.segments || []).map(sg => api(`/api/analysis/matrix?key=${sg.key}`).then(m => {
       if (m.empty || !m.channels.includes(m.primary)) return [];
       const A = analyse(m, new Set(m.channels.filter(n => n !== m.primary)));
@@ -44,12 +50,14 @@ function Shell() {
   }, [meta, lang]);
 
   const parts = hash.split('/').filter(Boolean).map(decodeURIComponent);
-  const first = parts[0] || (meta?.months?.length ? 'scoreboard' : 'upload');
+  const first = parts[0] || (!SHOW_SHAREABLEE ? 'youtube' : meta?.months?.length ? 'scoreboard' : 'upload');
   const route = '/' + (first === 'scoreboard' ? `scoreboard/${parts[1] || 'english'}` : first === 'analysis' ? `analysis/${parts[1] || 'english'}` : first === 'platform' ? `platform/${parts[1]}` : first);
   const plat = first === 'platform' ? parts[1] : first === 'trends' ? parts[2] : null;
   const seg = first === 'analysis' || first === 'trends' || first === 'scoreboard' ? parts[1] : first === 'platform' ? parts[2] : null;
   let page;
   if (!meta) page = <div className="loading">…</div>;
+  else if (first === 'youtube') page = <YouTube meta={meta} />;
+  else if (first === 'youtube-upload') page = <YtUpload />;
   else if (first === 'uploads') page = <History onChanged={refresh} />;
   else if (first === 'sets') page = <Sets />;
   else if (first === 'analysis') page = <Social key={parts[1]} meta={meta} segKey={parts[1] || 'english'} view={parts[2]} />;
@@ -63,11 +71,10 @@ function Shell() {
 
   return (
     <>
-      <Masthead meta={meta} onMenu={() => setMenu(m => !m)} menuOpen={menu} />
-      <Ticker items={ticker} />
-      <TrustBar meta={meta} />
+      <Masthead meta={meta} showUpdated={SHOW_SHAREABLEE} onMenu={() => setMenu(m => !m)} menuOpen={menu} />
+      {SHOW_SHAREABLEE && <><Ticker items={ticker} /><TrustBar meta={meta} /></>}
       <div className="shell">
-        <Sidebar route={route} meta={meta} seg={seg} plat={plat} open={menu} />
+        <Sidebar route={route} meta={meta} seg={seg} plat={plat} open={menu} full={SHOW_SHAREABLEE} />
         {menu && <div className="backdrop" onClick={() => setMenu(false)} />}
         <main className="page">{page}</main>
       </div>

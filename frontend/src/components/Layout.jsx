@@ -1,8 +1,9 @@
 import React from 'react';
 import { useLang } from '../i18n.jsx';
 import { dateTime, monthLabel } from '../format.js';
+import { YtLogo } from '../pages/YouTube.jsx';
 
-export function Masthead({ meta, onMenu, menuOpen }) {
+export function Masthead({ meta, onMenu, menuOpen, showUpdated = true }) {
   const { lang, setLang, t } = useLang();
   return (
     <header className="masthead">
@@ -13,7 +14,7 @@ export function Masthead({ meta, onMenu, menuOpen }) {
         <span className="brand-name">{t('product')}</span>
       </div>
       <div className="mast-right">
-        <span className="updated">{t('updated')} <b>{meta?.updated ? dateTime(meta.updated, lang) : t('never')}</b></span>
+        {showUpdated && <span className="updated">{t('updated')} <b>{meta?.updated ? dateTime(meta.updated, lang) : t('never')}</b></span>}
         <div className="lang" role="group" aria-label="Language">
           <button aria-pressed={lang === 'en'} onClick={() => setLang('en')}>EN</button>
           <button aria-pressed={lang === 'hi'} onClick={() => setLang('hi')}>हिं</button>
@@ -39,10 +40,20 @@ export function TrustBar({ meta }) {
 const PLAT_LINKS = [['facebook', 'Facebook', 'फ़ेसबुक', '#3E6FA8'], ['instagram', 'Instagram', 'इंस्टाग्राम', '#8A5FA8'],
   ['twitter', 'X (Twitter)', 'X (ट्विटर)', '#111111'], ['youtube', 'YouTube', 'यूट्यूब', '#C08A2E']];
 
-export function Sidebar({ route, meta, seg, plat, open }) {
+export function Sidebar({ route, meta, seg, plat, open, full = true }) {
   const { lang, t } = useLang();
   const link = (href, label, extra) => (
     <a href={'#' + href} className={route === href ? 'active' : ''}><span className="swatch" />{label}{extra}</a>
+  );
+  if (!full) return (
+    <aside className={'sidebar' + (open ? ' open' : '')}>
+      <nav className="nav">
+        <div className="nav-head yt-head"><YtLogo size={14} /> YouTube</div>
+        <a href="#/youtube" className={route === '/youtube' ? 'active' : ''}><span className="swatch" />{lang === 'hi' ? 'यूट्यूब विश्लेषण' : 'YouTube analysis'}</a>
+        <a href="#/youtube-upload" className={route === '/youtube-upload' ? 'active' : ''}><span className="swatch" />{lang === 'hi' ? 'डेटा अपलोड करें' : 'Upload data'}</a>
+      </nav>
+      <p className="nav-note">{lang === 'hi' ? 'यूट्यूब कंटेंट फ़ाइल अपलोड करें; विश्लेषण तुरंत अपडेट होता है। समय भारतीय समय (IST) में है।' : 'Upload the YouTube content file; the analysis updates straight away. Times are India time (IST).'}</p>
+    </aside>
   );
   const has = meta?.months?.length;
   return (

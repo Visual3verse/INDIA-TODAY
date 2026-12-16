@@ -17,7 +17,7 @@ const pctChange = (v, pv) => (v === null || v === undefined || pv === null || pv
 const ratio = (a, b, f = 1) => (a === null || a === undefined || !b ? null : Math.round(a / b * f * 100) / 100);
 
 /** League rows: competition ranking now and last month, change vs last month. */
-function board(names, P, get, getPrev = () => null) {
+export function board(names, P, get, getPrev = () => null) {
   const cur = ranks(names, get), pr = ranks(names, getPrev);
   return names.map(n => {
     const v = get(n), pv = getPrev(n);
@@ -171,7 +171,7 @@ function Pos({ rank }) {
 }
 
 /** A league table: position, move since last month, channel with a bar, value, change. Our row in red. */
-function League({ title, sub, rows, fmt, tint, limit = 10, showChange = true, plain = false }) {
+export function League({ title, sub, rows, fmt, tint, limit = 10, showChange = true, plain = false }) {
   const { lang } = useLang();
   const ref = useRef(null);
   const [all, setAll] = useState(false);
@@ -180,10 +180,11 @@ function League({ title, sub, rows, fmt, tint, limit = 10, showChange = true, pl
   const us = ranked.find(r => r.primary);
   const shown = all ? ranked : ranked.slice(0, limit);
   const gap = !all && us && !shown.includes(us);
+  const hasMove = rows.some(r => r.prevRank);
   const row = r => (
     <tr key={r.name} className={r.primary ? 'ours' : ''}>
       <td className="lg-pos"><Pos rank={r.rank} /></td>
-      <td className="lg-move"><Move rank={r.rank} prevRank={r.prevRank} /></td>
+      {hasMove && <td className="lg-move"><Move rank={r.rank} prevRank={r.prevRank} /></td>}
       <td className="lg-name">
         <span>{short(r.name)}</span>
         <div className="lg-bar"><i style={{ width: `${Math.max(2, Math.abs(r.value) / max * 100)}%`, background: r.primary ? RED : tint }} /></div>
@@ -209,11 +210,11 @@ function League({ title, sub, rows, fmt, tint, limit = 10, showChange = true, pl
       )}
       {ranked.length ? (
         <table className="lg">
-          <thead><tr><th>{tx(lang, 'Rank', 'रैंक')}</th><th title={tx(lang, 'Places moved since last month', 'पिछले महीने से कितने स्थान बदले')}>{tx(lang, 'Move', 'बदलाव')}</th>
+          <thead><tr><th>{tx(lang, 'Rank', 'रैंक')}</th>{hasMove && <th title={tx(lang, 'Places moved since last month', 'पिछले महीने से कितने स्थान बदले')}>{tx(lang, 'Move', 'बदलाव')}</th>}
             <th>{tx(lang, 'Channel', 'चैनल')}</th><th className="n">{tx(lang, 'Value', 'मान')}</th>{showChange && <th className="n">{tx(lang, 'vs last month', 'पिछले महीने से')}</th>}</tr></thead>
           <tbody>
           {shown.map(row)}
-          {gap && <><tr className="lg-gap"><td colSpan={showChange ? 5 : 4}>⋯</td></tr>{row(us)}</>}
+          {gap && <><tr className="lg-gap"><td colSpan={3 + (hasMove ? 1 : 0) + (showChange ? 1 : 0)}>⋯</td></tr>{row(us)}</>}
         </tbody></table>
       ) : <p className="muted">{tx(lang, 'No data.', 'डेटा नहीं।')}</p>}
       {ranked.length > limit && (
@@ -227,7 +228,7 @@ function League({ title, sub, rows, fmt, tint, limit = 10, showChange = true, pl
 
 /* ---------------- where we stand (all platforms at once) ---------------- */
 
-const tierOf = (rank, of) => (rank === 1 ? 'lead' : rank <= 3 ? 'top' : rank > Math.ceil(of * 2 / 3) ? 'low' : 'mid');
+export const tierOf = (rank, of) => (rank === 1 ? 'lead' : rank <= 3 ? 'top' : rank > Math.ceil(of * 2 / 3) ? 'low' : 'mid');
 const TIERS = [
   ['lead', 'Leading (#1)', 'सबसे आगे (#1)'],
   ['top', 'Top 3', 'टॉप 3'],
@@ -236,14 +237,14 @@ const TIERS = [
 ];
 
 /** How far apart two values are, in words a reader gets at once: "2.6×" when far, "12%" when close. */
-function apart(a, b) {
+export function apart(a, b) {
   if (a === null || b === null || a === undefined || b === undefined || !b || a < 0 || b < 0) return null;
   const x = a / b;
   return x >= 1.95 ? { big: true, t: `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}×` } : { big: false, t: `${Math.round((x - 1) * 1000) / 10}%` };
 }
 
 /** One sentence: our lead over #2, or how far the #1 is ahead of us. */
-function gapNote(cell, lang) {
+export function gapNote(cell, lang) {
   const b = cell.b, us = cell.r;
   if (us.rank === 1) {
     const second = b.find(x => !x.primary);

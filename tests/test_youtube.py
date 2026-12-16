@@ -1,0 +1,110 @@
+"""YouTube content upload: reading, India-time days, formats, updates and the analysis summaries.
+Uses a small made-up file in the same layout as the Shareablee YouTube export (one sheet per channel)."""
+import io
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{Path(tempfile.mkdtemp()) / 'test.db'}")
+
+from fastapi.testclient import TestClient   # noqa: E402
+from app.main import app                    # noqa: E402
+from app.youtube import channel_name, video_format   # noqa: E402
+
+HDR = ["Property", "Category Name", "Country", "Link to post", "Title", "Content of Post", "Audience", "Comments", "Likes",
+       "Total Video Views", "Content Tags", "Dislikes", "Video Length", "Promoted", "Sponsored", "Date Published (UTC)"]
+
+
+def make_file(rows_by_sheet: dict) -> bytes:
+    wb = Workbook()
+    wb.remove(wb.active)
+    for sheet, rows in rows_by_sheet.items():
+        ws = wb.create_sheet(sheet)
+        ws.append(HDR)
+        for prop, url, title, views, likes, comments, length, when, subs in rows:
+            ws.append([prop, "IN* Media", "IN", url, title, title, subs, comments, likes, views, None, 0, length, "n/a", "n/a", when])
+    wb.create_sheet("Notes").append(["just a note"])          # no needed columns: skipped
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_rules():
+    from app.youtube import length_bucket
+    assert [length_bucket(x) for x in (0, 1, 300, 301, 600, 1200, 3600, 3601)] == ["0", "0-5", "0-5", "5-10", "5-10", "10-20", "20-60", "60+"]
+    assert channel_name("Republic Bharat  (IN)", "x") == "Republic Bharat"
+    assert channel_name("", "Aaj Tak") == "Aaj Tak"
+    assert video_format(0, "Aaj Tak LIVE TV") == "live"
+    assert video_format(45, "anything") == "short"
+    assert video_format(150, "clip #shorts") == "short"
+    assert video_format(150, "clip") == "video"
+    assert video_format(5000, "Election LIVE updates") == "live"
+    assert video_format(5000, "Documentary") == "video"
+
+
+def test_upload_and_analysis(client):
+    for u in client.get("/api/yt/uploads").json():           # clean start in a shared test database
+        client.delete(f"/api/yt/uploads/{u['id']}")
+    f1 = make_file({
+        "Aaj Tak": [
+            ("Aaj Tak (IN)", "https://y/a1", "LIVE TV", 1000, 10, 0, 0, "2026-11-01T17:32:41Z", 75700000),
+            ("Aaj Tak (IN)", "https://y/a2", "news #shorts", 300, 5, 1, 40, "2026-11-01T20:00:00Z", 75700000),   # 01:30 IST on 2 Nov
+            ("Aaj Tak (IN)", "https://y/a3", "report", 500, 7, 2, 400, "2026-11-03T04:00:00Z", 75700000),
+        ],
+        "ABP": [
+            ("ABP News (IN)", "https://y/b1", "story", 2000, 20, 3, 300, "2026-11-01T05:00:00Z", 51500000),
+            ("ABP News (IN)", "https://y/b2", "short", 100, 1, 0, 30, "2026-11-02T05:00:00Z", 51500000),
+        ],
+    })
+    r = client.post("/api/yt/upload", files={"file": ("yt.xlsx", f1)})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["videos"] == 5 and j["replaced"] == 0 and j["skipped_sheets"] == ["Notes"]
+    assert {c["name"]: c["videos"] for c in j["channels"]} == {"Aaj Tak": 3, "ABP News": 2}
+
+    d = client.get("/api/yt/data").json()
+    assert d["start"] == "2026-11-01" and d["end"] == "2026-11-03"
+    days = {(c, day, f): (n, v) for c, day, f, n, v, l, cm in d["days"]}
+    assert days[("Aaj Tak", "2026-11-01", "live")] == (1, 1000)          # 23:02 IST, still 1 Nov
+    assert days[("Aaj Tak", "2026-11-02", "short")] == (1, 300)          # 01:30 IST moves to 2 Nov
+    hours = {(c, w, h): n for c, w, h, n, v, a in d["hours"]}
+    assert hours[("Aaj Tak", 0, 1)] == 1                                 # 2 Nov 2026 is a Monday, 1 AM
+    ch = {c["name"]: c for c in d["channels"]}
+    assert ch["Aaj Tak"]["subscribers"] == 75700000 and ch["Aaj Tak"]["median"]["all"] == 500
+    assert ch["ABP News"]["hits_100k"] == 0
+    assert d["buckets"] == ["0", "0-5", "5-10", "10-20", "20-60", "60+"]
+    dur = {(c, b): (n, v) for c, b, n, v, *_ in d["durations"]}
+    assert dur[("Aaj Tak", "0")] == (1, 1000) and dur[("Aaj Tak", "0-5")] == (1, 300) and dur[("Aaj Tak", "5-10")] == (1, 500)
+    assert dur[("ABP News", "0-5")] == (2, 2100)
+
+    part = client.get("/api/yt/data?start=2026-11-02&end=2026-11-02").json()
+    assert {(c, f) for c, day, f, *_ in part["days"]} == {("Aaj Tak", "short"), ("ABP News", "short")}
+
+    top = client.get("/api/yt/top?channel=Aaj Tak&limit=2").json()
+    assert [v["url"] for v in top] == ["https://y/a1", "https://y/a3"]
+    assert client.get("/api/yt/top?fmt=short").json()[0]["url"] == "https://y/a2"
+
+    # a newer file with the same video updates it instead of adding a copy
+    f2 = make_file({"Aaj Tak": [("Aaj Tak (IN)", "https://y/a1", "LIVE TV", 5000, 50, 0, 0, "2026-11-01T17:32:41Z", 75800000)]})
+    j2 = client.post("/api/yt/upload", files={"file": ("yt2.xlsx", f2)}).json()
+    assert j2["replaced"] == 1
+    d2 = client.get("/api/yt/data").json()
+    days2 = {(c, day, f): (n, v) for c, day, f, n, v, l, cm in d2["days"]}
+    assert days2[("Aaj Tak", "2026-11-01", "live")] == (1, 5000)
+    ups = client.get("/api/yt/uploads").json()
+    assert [u["stored"] for u in ups] == [1, 4]
+
+    assert client.post("/api/yt/upload", files={"file": ("x.csv", b"a,b")}).status_code == 400
+    client.delete(f"/api/yt/uploads/{ups[0]['id']}")
+    assert len(client.get("/api/yt/uploads").json()) == 1

@@ -1,0 +1,249 @@
+"""YouTube content files: one sheet per channel, one row per video (Shareablee post export).
+
+Upload stores each video once (by its link: a newer file updates views/likes of videos already stored).
+The analysis endpoints return small summaries per channel × day / hour / format; the page does the comparing.
+Nothing here leaves the server.
+"""
+import os
+import re
+import shutil
+import statistics
+import tempfile
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+
+import openpyxl
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy import case, delete, func, insert, select
+from sqlalchemy.orm import Session
+
+from .db import get_db
+from .models import YtUpload, YtVideo
+
+router = APIRouter(prefix="/api/yt")
+IST = timedelta(hours=5, minutes=30)
+NEED = ("Property", "Link to post", "Total Video Views", "Date Published (UTC)")
+MAX_FILE = 300 * 1024 * 1024
+_cache: dict = {}
+
+
+def channel_name(prop: str, sheet: str) -> str:
+    """'Republic Bharat  (IN)' -> 'Republic Bharat'."""
+    n = re.sub(r"\s*\([A-Z]{2}\)\s*$", "", str(prop or "").strip())
+    n = re.sub(r"\s+", " ", n).strip()
+    return n or sheet.strip()
+
+
+def to_int(v) -> int:
+    if v is None or v == "":
+        return 0
+    try:
+        return int(float(str(v).replace(",", "")))
+    except ValueError:
+        return 0
+
+
+def to_dt(v) -> datetime | None:
+    if isinstance(v, datetime):
+        return v.replace(tzinfo=None)
+    if not v:
+        return None
+    s = str(v).strip().replace("Z", "")
+    for f in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:19], f)
+        except ValueError:
+            pass
+    return None
+
+
+def video_format(length: int, title: str) -> str:
+    """Shorts: up to 60 s, or up to 3 min and tagged #shorts. Live: no length (live now / premiere),
+    or a stream of 20 min+ with LIVE in the title. Everything else: video."""
+    t = (title or "").lower()
+    if length <= 0:
+        return "live"
+    if length <= 60 or (length <= 180 and "#short" in t):
+        return "short"
+    if length >= 1200 and "live" in t:
+        return "live"
+    return "video"
+
+
+BUCKETS = [("0", 0), ("0-5", 300), ("5-10", 600), ("10-20", 1200), ("20-60", 3600), ("60+", None)]
+
+
+def length_bucket(seconds: int) -> str:
+    """Video length in minutes: '0' = no length in the file (live now / premiere), then 0-5, 5-10 … 60+."""
+    if not seconds or seconds <= 0:
+        return "0"
+    for name, upto in BUCKETS[1:]:
+        if upto is None or seconds <= upto:
+            return name
+    return "60+"
+
+
+def read_file(fileobj) -> tuple[list[dict], list[str]]:
+    """All videos of every channel sheet; sheets without the needed columns are skipped (listed)."""
+    try:
+        wb = openpyxl.load_workbook(fileobj, read_only=True, data_only=True)
+    except Exception as e:
+        raise HTTPException(400, f"This is not an Excel file we can read ({type(e).__name__}: {e}).")
+    videos: dict[str, dict] = {}
+    skipped = []
+    for ws in wb.worksheets:
+        rows = ws.iter_rows(values_only=True)
+        hdr = next(rows, None)
+        ix = {str(h).strip(): i for i, h in enumerate(hdr or []) if h is not None}
+        if not all(k in ix for k in NEED):
+            skipped.append(ws.title)
+            continue
+        g = lambda r, k: r[ix[k]] if k in ix and ix[k] < len(r) else None
+        for r in rows:
+            url, when = g(r, "Link to post"), to_dt(g(r, "Date Published (UTC)"))
+            if not url or not when:
+                continue
+            title = str(g(r, "Title") or g(r, "Content of Post") or "")[:400]
+            length = to_int(g(r, "Video Length"))
+            local = when + IST
+            videos[str(url).strip()[:255]] = dict(
+                channel=channel_name(g(r, "Property"), ws.title), url=str(url).strip()[:255], title=title,
+                published=when, day=local.date(), hour=local.hour, weekday=local.weekday(),
+                fmt=video_format(length, title), length_s=length, views=to_int(g(r, "Total Video Views")),
+                likes=to_int(g(r, "Likes")), comments=to_int(g(r, "Comments")),
+                subscribers=to_int(g(r, "Audience")) or None)
+    wb.close()
+    return list(videos.values()), skipped
+
+
+def save(db: Session, filename: str, videos: list[dict]) -> dict:
+    urls = [v["url"] for v in videos]
+    replaced = 0
+    for i in range(0, len(urls), 1000):                     # a newer file updates videos already stored
+        replaced += db.execute(delete(YtVideo).where(YtVideo.url.in_(urls[i:i + 1000]))).rowcount or 0
+    days = [v["day"] for v in videos]
+    up = YtUpload(filename=filename[:255], video_count=len(videos), channel_count=len({v["channel"] for v in videos}),
+                  replaced=replaced, day_from=min(days), day_to=max(days))
+    db.add(up)
+    db.flush()
+    for i in range(0, len(videos), 5000):
+        db.execute(insert(YtVideo), [dict(v, upload_id=up.id) for v in videos[i:i + 5000]])
+    db.commit()
+    _cache.clear()
+    return upload_summary(db, up)
+
+
+def upload_summary(db: Session, up: YtUpload) -> dict:
+    per = db.execute(select(YtVideo.channel, func.count(), func.min(YtVideo.day), func.max(YtVideo.day))
+                     .where(YtVideo.upload_id == up.id).group_by(YtVideo.channel).order_by(YtVideo.channel)).all()
+    return {"id": up.id, "filename": up.filename, "videos": up.video_count, "stored": sum(n for _, n, _, _ in per),
+            "replaced": up.replaced, "from": up.day_from and up.day_from.isoformat(), "to": up.day_to and up.day_to.isoformat(),
+            "created_at": up.created_at.isoformat() if up.created_at else None,
+            "channels": [{"name": c, "videos": n, "from": a.isoformat(), "to": b.isoformat()} for c, n, a, b in per]}
+
+
+@router.post("/upload")
+def upload(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    if not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(400, "Please upload an .xlsx file.")
+    file.file.seek(0, 2)
+    if file.file.tell() > MAX_FILE:
+        raise HTTPException(413, "File is larger than 300 MB.")
+    file.file.seek(0)
+    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:    # on disk: big files stay out of memory
+        shutil.copyfileobj(file.file, tmp, 1 << 20)
+    try:
+        videos, skipped = read_file(tmp.name)
+    finally:
+        os.unlink(tmp.name)
+    if not videos:
+        raise HTTPException(400, "No videos found. Each sheet needs the columns: " + ", ".join(NEED) + ".")
+    out = save(db, file.filename, videos)
+    out["skipped_sheets"] = skipped
+    return out
+
+
+@router.get("/uploads")
+def uploads(db: Session = Depends(get_db)):
+    return [upload_summary(db, u) for u in db.scalars(select(YtUpload).order_by(YtUpload.id.desc()))]
+
+
+@router.delete("/uploads/{uid}")
+def delete_upload(uid: int, db: Session = Depends(get_db)):
+    up = db.get(YtUpload, uid)
+    if not up:
+        raise HTTPException(404, "Upload not found")
+    db.execute(delete(YtVideo).where(YtVideo.upload_id == uid))
+    db.delete(up)
+    db.commit()
+    _cache.clear()
+    return {"ok": True}
+
+
+def span(db: Session, start: str | None, end: str | None) -> tuple[date, date] | None:
+    lo, hi = db.execute(select(func.min(YtVideo.day), func.max(YtVideo.day))).one()
+    if not lo:
+        return None
+    s = date.fromisoformat(start) if start else lo
+    e = date.fromisoformat(end) if end else hi
+    return (s, e) if s <= e else (e, s)
+
+
+@router.get("/data")
+def data(start: str | None = None, end: str | None = None, db: Session = Depends(get_db)):
+    """Per channel: totals of its own videos; and per channel × day × format, × weekday × hour."""
+    rng = span(db, start, end)
+    if not rng:
+        return {"empty": True}
+    key = (rng, db.scalar(select(func.count()).select_from(YtUpload)), db.scalar(select(func.max(YtUpload.id))))
+    if key in _cache:
+        return _cache[key]
+    s, e = rng
+    inr = (YtVideo.day >= s) & (YtVideo.day <= e)
+    days_all = [d for (d,) in db.execute(select(YtVideo.day).distinct().order_by(YtVideo.day))]
+    days = [[c, d.isoformat(), f, n, int(v or 0), int(l or 0), int(cm or 0)] for c, d, f, n, v, l, cm in db.execute(
+        select(YtVideo.channel, YtVideo.day, YtVideo.fmt, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
+               func.sum(YtVideo.comments)).where(inr).group_by(YtVideo.channel, YtVideo.day, YtVideo.fmt))]
+    hours = [[c, w, h, n, int(v or 0), int(a or 0)] for c, w, h, n, v, a in db.execute(
+        select(YtVideo.channel, YtVideo.weekday, YtVideo.hour, func.count(), func.sum(YtVideo.views),
+               func.sum(YtVideo.likes + YtVideo.comments))
+        .where(inr).group_by(YtVideo.channel, YtVideo.weekday, YtVideo.hour))]
+    chan = {}
+    for c, smin, smax, h100, h1m in db.execute(
+            select(YtVideo.channel, func.min(YtVideo.subscribers), func.max(YtVideo.subscribers),
+                   func.sum(case((YtVideo.views >= 100_000, 1), else_=0)), func.sum(case((YtVideo.views >= 1_000_000, 1), else_=0)))
+            .where(inr).group_by(YtVideo.channel)):
+        chan[c] = {"name": c, "subscribers": smax, "subscribers_start": smin, "hits_100k": int(h100 or 0), "hits_1m": int(h1m or 0)}
+    views = defaultdict(list)
+    dur = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, length bucket) -> videos, views, likes, comments, [views]
+    for c, f, v, ln, lk, cm in db.execute(select(YtVideo.channel, YtVideo.fmt, YtVideo.views, YtVideo.length_s,
+                                                 YtVideo.likes, YtVideo.comments).where(inr)):
+        views[(c, f)].append(v)
+        views[(c, "all")].append(v)
+        o = dur[(c, length_bucket(ln))]
+        o[0] += 1; o[1] += v; o[2] += lk; o[3] += cm; o[4].append(v)
+    for (c, f), vs in views.items():
+        chan[c].setdefault("median", {})[f] = statistics.median(vs)
+    durations = [[c, b, n, v, lk, cm, statistics.median(vs)] for (c, b), (n, v, lk, cm, vs) in sorted(dur.items())]
+    out = {"empty": False, "start": s.isoformat(), "end": e.isoformat(), "days_available": [d.isoformat() for d in days_all],
+           "channels": sorted(chan.values(), key=lambda x: x["name"]), "days": days, "hours": hours,
+           "durations": durations, "buckets": [b for b, _ in BUCKETS]}
+    _cache.clear()
+    _cache[key] = out
+    return out
+
+
+@router.get("/top")
+def top(start: str | None = None, end: str | None = None, channel: str = "", fmt: str = "", limit: int = 10,
+        db: Session = Depends(get_db)):
+    rng = span(db, start, end)
+    if not rng:
+        return []
+    q = select(YtVideo).where(YtVideo.day >= rng[0], YtVideo.day <= rng[1])
+    if channel:
+        q = q.where(YtVideo.channel == channel)
+    if fmt in ("short", "video", "live"):
+        q = q.where(YtVideo.fmt == fmt)
+    q = q.order_by(YtVideo.views.desc()).limit(max(1, min(limit, 100)))
+    return [{"channel": v.channel, "title": v.title, "url": v.url, "day": v.day.isoformat(), "hour": v.hour, "fmt": v.fmt,
+             "length_s": v.length_s, "views": v.views, "likes": v.likes, "comments": v.comments} for v in db.scalars(q)]
