@@ -151,19 +151,29 @@ export default function SimpleDashboard({ Ms, d, open }) {
   const subs = [...M0.names].map(n => ({ name: n, v: M0.info[n].subscribers })).filter(x => x.v);
   return (
     <div className="sx">
-      <section className="sx-panel sx-top">
-        <div>
-          <div className="sx-kick">{P} · YouTube · {dayLabel(M0.start, lang)} – {dayLabel(M0.end, lang, { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-          <div className="sx-subs"><b>{full(M0.info[P].subscribers)}</b><span>{tx(lang, 'subscribers', 'सब्सक्राइबर')}</span></div>
+      <section className="hx">
+        <div className="hx-band">
+          <div><div className="hx-kick">{P} · YouTube</div><div className="hx-period">{dayLabel(M0.start, lang)} – {dayLabel(M0.end, lang, { day: 'numeric', month: 'short', year: 'numeric' })} · IST</div></div>
+          <div className="hx-subs"><b>{full(M0.info[P].subscribers)}</b><span>{tx(lang, 'subscribers', 'सब्सक्राइबर')}</span></div>
         </div>
-        <div className="sx-topfmts">
-          {FMTS.map(f => (
-            <div key={f} className="sx-fmtcard" style={{ '--fc': FMT[f][2] }}>
-              <div className="sx-fmthead"><button className="sx-fmtname" onClick={() => open(f)}>{fName(f, lang)} →</button>
-                <ViewVideos small f={{ channel: P, fmt: f, title: `${P} · ${fName(f, lang)}` }} label={tx(lang, 'Videos ›', 'वीडियो ›')} /></div>
-              <BigNumbers M={Ms[f]} compact />
-            </div>
-          ))}
+        <div className="hx-cards">
+          {FMTS.map(f => {
+            const o = Ms[f].tot[P];
+            const ms = METRICS(lang);
+            const cell = ([k, label, get, show]) => (
+              <div key={k} className={'hx-n' + (PERK.has(k) ? ' per' : '')}><span title={label}>{PERK.has(k) ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{show(get(o))}</b></div>
+            );
+            return (
+              <div key={f} className="hx-card" style={{ '--fc': FMT[f][2] }}>
+                <div className="hx-card-h">
+                  <button className="hx-name" onClick={() => open(f)}>{fName(f, lang)} <span>→</span></button>
+                  <ViewVideos small f={{ channel: P, fmt: f, title: `${P} · ${fName(f, lang)}` }} label={tx(lang, 'Videos ›', 'वीडियो ›')} />
+                </div>
+                <div className="hx-counts">{ms.filter(([k]) => ['n', 'v', 'l', 'c'].includes(k)).map(cell)}</div>
+                <div className="hx-pers">{ms.filter(([k]) => ['vpp', 'lpp', 'cpp'].includes(k)).map(cell)}</div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -305,18 +315,42 @@ function OurTable({ rows, label, f, onRow, onVideos }) {
 function DashCategories({ Ms, d, open }) {
   const { lang } = useLang();
   const [f, setF] = useState('short');
+  const [by, setBy] = useState('n');
   const M = Ms[f], P = M.P;
   const drill = useDrill();
   const C = useMemo(() => catTotals(d, M.names, f), [d, M.names, f]);
   const tn = Object.fromEntries((d.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
-  const rows = Object.keys(C).filter(k => C[k][P].n).sort((a, b) => C[b][P].n - C[a][P].n).map(k => ({ k, name: tn[k] || k, o: C[k][P] }));
+  const MS = METRICS(lang).filter(([k]) => k !== 'vpd');
+  const [, byLabel, get, show] = MS.find(m => m[0] === by) || MS[0];
+  const rows = Object.keys(C).filter(k => C[k][P].n).map(k => ({ k, name: tn[k] || k, o: C[k][P], v: get(C[k][P]) ?? 0 }))
+    .sort((a, b) => b.v - a.v);
+  const max = Math.max(1e-9, ...rows.map(r => r.v));
+  const total = rows.reduce((a, r) => a + (r.o.n || 0), 0) || 1;
   return (
     <section className="sx-panel">
       <header className="sx-h"><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
         <div className="row" style={{ gap: 8 }}><Pick f={f} setF={setF} /><button className="sx-link" onClick={() => open(f, 'categories')}>{tx(lang, 'Open →', 'खोलें →')}</button></div></header>
-      <div className="sx-sub" style={{ marginBottom: 6 }}>{tx(lang, 'Most posts first. Click a category to see every channel in it.', 'सबसे ज़्यादा पोस्ट पहले। हर चैनल देखने के लिए कैटेगरी पर क्लिक करें।')}</div>
-      <OurTable rows={rows} label={tx(lang, 'Category', 'कैटेगरी')} f={f} onRow={k => open(f, 'categories', null, k)}
-        onVideos={k => drill({ channel: P, fmt: f, topic: k, title: `${P} · ${rows.find(r => r.k === k)?.name} · ${fName(f, lang)}` })} />
+      <div className="sx-switch sx-sort"><span>{tx(lang, 'Sort by', 'क्रम')}</span>{MS.map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div>
+      <div className="sx-sub" style={{ margin: '8px 0 10px' }}>{tx(lang, `Sorted by ${byLabel.toLowerCase()}, most first. Click a category for every channel; “Videos ›” lists our videos in it.`,
+        `${byLabel} के हिसाब से, सबसे ज़्यादा पहले। हर चैनल के लिए कैटेगरी पर क्लिक करें; “वीडियो ›” उसमें हमारे वीडियो दिखाता है।`)}</div>
+      <div className="cg">
+        {rows.map((r, i) => (
+          <div key={r.k} className="cg-row" role="button" tabIndex={0} onClick={() => open(f, 'categories', null, r.k)} onKeyDown={e => e.key === 'Enter' && open(f, 'categories', null, r.k)}>
+            <span className="cg-i">{i + 1}</span>
+            <div className="cg-main">
+              <div className="cg-top">
+                <b className="cg-name">{r.name}</b>
+                <span className="cg-share">{tx(lang, `${(r.o.n / total * 100).toFixed(1)}% of our posts`, `हमारी पोस्ट का ${(r.o.n / total * 100).toFixed(1)}%`)}</span>
+                <button className="vv small" onClick={e => { e.stopPropagation(); drill({ channel: P, fmt: f, topic: r.k, title: `${P} · ${r.name} · ${fName(f, lang)}` }); }}>{tx(lang, 'Videos ›', 'वीडियो ›')}</button>
+              </div>
+              <div className="cg-bar"><i style={{ width: `${r.v / max * 100}%`, background: FMT[f][2] }} /><em title={exact(by, r.v)}>{show(r.v)}</em></div>
+              <div className="cg-stats">
+                {MS.filter(([k]) => k !== by).map(([k, label, g, sh]) => <span key={k}>{label} <b title={exact(k, g(r.o))}>{sh(g(r.o))}</b></span>)}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
