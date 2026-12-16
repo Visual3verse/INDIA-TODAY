@@ -12,7 +12,6 @@ import { Rivals } from './Social.jsx';
 /* Scoreboard: easy league tables. Every number is one channel's own value on one platform. No totals. */
 
 const CORE4 = ['followers', 'engagement', 'views', 'posts'];
-const MEDAL = ['🥇', '🥈', '🥉'];
 const daysIn = iso => { const d = new Date(iso.slice(0, 10) + 'T00:00'); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); };
 const pctChange = (v, pv) => (v === null || v === undefined || pv === null || pv === undefined || !pv ? null : Math.round((v - pv) / Math.abs(pv) * 1000) / 10);
 const ratio = (a, b, f = 1) => (a === null || a === undefined || !b ? null : Math.round(a / b * f * 100) / 100);
@@ -168,7 +167,7 @@ function Move({ rank, prevRank }) {
 }
 
 function Pos({ rank }) {
-  return rank && rank <= 3 ? <span className="medal" aria-label={`#${rank}`}>{MEDAL[rank - 1]}</span> : <span className="lg-num">{rank || '–'}</span>;
+  return <span className={'lg-num' + (rank === 1 ? ' first' : rank && rank <= 3 ? ' top' : '')}>{rank || '–'}</span>;
 }
 
 /** A league table: position, move since last month, channel with a bar, value, change. Our row in red. */
@@ -201,18 +200,18 @@ function League({ title, sub, rows, fmt, tint, limit = 10, showChange = true, pl
       </div>
       {us && (
         <div className="lg-us">
-          <Pos rank={us.rank} /> <b>{short(us.name)}</b> {tx(lang, `is #${us.rank} of ${ranked.length}`, `${ranked.length} में #${us.rank}`)}
+          <b>{short(us.name)}</b> {tx(lang, `is #${us.rank} of ${ranked.length}`, `${ranked.length} में #${us.rank}`)}
           {plain
             ? <span className="muted"> · {us.rank > 1 && ranked[0] ? `#1 ${short(ranked[0].name)}: ${fmt(ranked[0].value)} · ${tx(lang, 'us', 'हम')}: ${fmt(us.value)}`
               : ranked[1] ? `#2 ${short(ranked[1].name)}: ${fmt(ranked[1].value)}` : ''}</span>
-            : <>
-              {us.rank > 1 && ranked[0] && <span className="muted"> · {tx(lang, `#1 ${short(ranked[0].name)} has ${ratioText(ranked[0].value, us.value)}`, `#1 ${short(ranked[0].name)} के पास ${ratioText(ranked[0].value, us.value)}`)}</span>}
-              {us.rank === 1 && ranked[1] && <span className="muted"> · {tx(lang, `${ratioText(us.value, ranked[1].value)} of #2 ${short(ranked[1].name)}`, `#2 ${short(ranked[1].name)} का ${ratioText(us.value, ranked[1].value)}`)}</span>}
-            </>}
+            : <span className="muted"> · {gapNote({ b: ranked, r: us }, lang)}</span>}
         </div>
       )}
       {ranked.length ? (
-        <table className="lg"><tbody>
+        <table className="lg">
+          <thead><tr><th>{tx(lang, 'Rank', 'रैंक')}</th><th title={tx(lang, 'Places moved since last month', 'पिछले महीने से कितने स्थान बदले')}>{tx(lang, 'Move', 'बदलाव')}</th>
+            <th>{tx(lang, 'Channel', 'चैनल')}</th><th className="n">{tx(lang, 'Value', 'मान')}</th>{showChange && <th className="n">{tx(lang, 'vs last month', 'पिछले महीने से')}</th>}</tr></thead>
+          <tbody>
           {shown.map(row)}
           {gap && <><tr className="lg-gap"><td colSpan={showChange ? 5 : 4}>⋯</td></tr>{row(us)}</>}
         </tbody></table>
@@ -225,41 +224,99 @@ function League({ title, sub, rows, fmt, tint, limit = 10, showChange = true, pl
   );
 }
 
-/** "2.6× ours" style: how many times bigger, or the % more when close. */
-function ratioText(a, b) {
-  if (a === null || b === null || b === undefined || !b || a < 0 || b < 0) return '–';
+
+/* ---------------- where we stand (all platforms at once) ---------------- */
+
+const tierOf = (rank, of) => (rank === 1 ? 'lead' : rank <= 3 ? 'top' : rank > Math.ceil(of * 2 / 3) ? 'low' : 'mid');
+const TIERS = [
+  ['lead', 'Leading (#1)', 'सबसे आगे (#1)'],
+  ['top', 'Top 3', 'टॉप 3'],
+  ['mid', 'Middle', 'बीच में'],
+  ['low', 'Bottom third', 'नीचे के एक-तिहाई'],
+];
+
+/** How far apart two values are, in words a reader gets at once: "2.6×" when far, "12%" when close. */
+function apart(a, b) {
+  if (a === null || b === null || a === undefined || b === undefined || !b || a < 0 || b < 0) return null;
   const x = a / b;
-  return x >= 1.95 ? `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}×` : `+${Math.round((x - 1) * 1000) / 10}%`;
+  return x >= 1.95 ? { big: true, t: `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}×` } : { big: false, t: `${Math.round((x - 1) * 1000) / 10}%` };
 }
 
-/* ---------------- medal standings (all platforms at once) ---------------- */
+/** One sentence: our lead over #2, or how far the #1 is ahead of us. */
+function gapNote(cell, lang) {
+  const b = cell.b, us = cell.r;
+  if (us.rank === 1) {
+    const second = b.find(x => !x.primary);
+    const g = second && apart(us.value, second.value);
+    if (!g) return '';
+    return g.big ? tx(lang, `${g.t} #2 ${short(second.name)}`, `#2 ${short(second.name)} का ${g.t}`)
+      : tx(lang, `${g.t} ahead of #2 ${short(second.name)}`, `#2 ${short(second.name)} से ${g.t} आगे`);
+  }
+  const lead = b[0], g = lead && apart(lead.value, us.value);
+  if (!g) return '';
+  return g.big ? tx(lang, `#1 ${short(lead.name)} is ${g.t} ours`, `#1 ${short(lead.name)} हमारा ${g.t}`)
+    : tx(lang, `#1 ${short(lead.name)} is ${g.t} ahead`, `#1 ${short(lead.name)} ${g.t} आगे`);
+}
+
+function MoveText({ r, lang }) {
+  if (!r.prevRank) return null;
+  const d = r.prevRank - r.rank;
+  if (!d) return <span className="st-move same">{tx(lang, `same as last month`, 'पिछले महीने जितना')}</span>;
+  return d > 0 ? <span className="st-move up">▲ {tx(lang, `up ${d} (was #${r.prevRank})`, `${d} ऊपर (पहले #${r.prevRank})`)}</span>
+    : <span className="st-move down">▼ {tx(lang, `down ${-d} (was #${r.prevRank})`, `${-d} नीचे (पहले #${r.prevRank})`)}</span>;
+}
 
 function Standings({ S, model, p, setP }) {
   const { lang } = useLang();
   const ref = useRef(null);
-  const cells = PLATS.map(pp => CORE4.map(k => ({ pp, k, r: S.boards[pp][k].find(x => x.primary), of: S.boards[pp][k].length })));
+  const cells = PLATS.map(pp => CORE4.map(k => {
+    const b = S.boards[pp][k];
+    return { pp, k, b, r: b.find(x => x.primary), of: b.length };
+  }));
   const all = cells.flat().filter(c => c.r);
-  const gold = all.filter(c => c.r.rank === 1).length, silver = all.filter(c => c.r.rank === 2).length, bronze = all.filter(c => c.r.rank === 3).length;
-  const up = all.filter(c => c.r.prevRank && c.r.rank < c.r.prevRank).length, down = all.filter(c => c.r.prevRank && c.r.rank > c.r.prevRank).length;
+  const lead = all.filter(c => c.r.rank === 1), top3 = all.filter(c => c.r.rank <= 3);
+  const up = all.filter(c => c.r.prevRank && c.r.rank < c.r.prevRank), down = all.filter(c => c.r.prevRank && c.r.rank > c.r.prevRank);
+  const label = c => `${pName(c.pp, lang)} ${kName(c.k, lang).toLowerCase()}`;
+
+  // plain-language takeaways
+  const notes = [];
+  const leadBy = c => { const s = c.b.find(x => !x.primary); return s && s.value ? c.r.value / s.value : 0; };
+  const behindBy = c => (c.r.value ? c.b[0].value / c.r.value : Infinity);
+  if (lead.length) {
+    const best = [...lead].sort((a, b) => leadBy(b) - leadBy(a))[0];
+    notes.push(['good', tx(lang, `Strongest: ${label(best)}. We are #1, ${gapNote(best, lang)}.`, `सबसे मज़बूत: ${label(best)}। हम #1 हैं, ${gapNote(best, lang)}।`)]);
+  }
+  const trailing = all.filter(c => c.r.rank > 1);
+  if (trailing.length) {
+    const worst = [...trailing].sort((a, b) => b.r.rank / b.of - a.r.rank / a.of || behindBy(b) - behindBy(a))[0];
+    notes.push(['bad', tx(lang, `Weakest: ${label(worst)}. We are #${worst.r.rank} of ${worst.of}; ${gapNote(worst, lang)}.`,
+      `सबसे कमज़ोर: ${label(worst)}। ${worst.of} में हम #${worst.r.rank}; ${gapNote(worst, lang)}।`)]);
+  }
+  if (up.length) notes.push(['good', tx(lang, `Moved up on ${up.map(label).join(', ')}.`, `इन पर ऊपर गए: ${up.map(label).join(', ')}।`)]);
+  if (down.length) notes.push(['bad', tx(lang, `Slipped on ${down.map(label).join(', ')}.`, `इन पर नीचे आए: ${down.map(label).join(', ')}।`)]);
+
   return (
     <div className="card" ref={ref}>
       <div className="card-head">
         <div>
-          <h3>{tx(lang, `${short(S.P)} medal table`, `${short(S.P)} मेडल टेबल`)}</h3>
-          <div className="card-sub">{tx(lang, 'Our position on every platform and measure. Click a platform to open its league tables.',
-            'हर प्लेटफ़ॉर्म और पैमाने पर हमारी जगह। लीग टेबल देखने के लिए प्लेटफ़ॉर्म पर क्लिक करें।')}</div>
+          <h3>{tx(lang, `Where ${short(S.P)} stands`, `${short(S.P)} कहाँ खड़ा है`)}</h3>
+          <div className="card-sub">{tx(lang, `Our rank among ${S.names.length} channels on every platform, ${monthLabel(model.month, lang)}. Click a platform for its full rankings.`,
+            `${monthLabel(model.month, lang)} में हर प्लेटफ़ॉर्म पर ${S.names.length} चैनलों में हमारी रैंक। पूरी रैंकिंग के लिए प्लेटफ़ॉर्म पर क्लिक करें।`)}</div>
         </div>
-        <button className="btn small ghost no-export" onClick={() => savePng(ref.current, 'medal table')}>⤓ PNG</button>
+        <button className="btn small ghost no-export" onClick={() => savePng(ref.current, 'where we stand')}>⤓ PNG</button>
       </div>
-      <div className="medal-sum">
-        <div><span className="medal big">🥇</span><b>{gold}</b><small>{tx(lang, 'first places', 'पहले स्थान')}</small></div>
-        <div><span className="medal big">🥈</span><b>{silver}</b><small>{tx(lang, 'second', 'दूसरे')}</small></div>
-        <div><span className="medal big">🥉</span><b>{bronze}</b><small>{tx(lang, 'third', 'तीसरे')}</small></div>
-        <div className="sep" />
-        <div><span className="mv up big">▲</span><b>{up}</b><small>{tx(lang, 'moved up', 'ऊपर गए')}</small></div>
-        <div><span className="mv down big">▼</span><b>{down}</b><small>{tx(lang, 'moved down', 'नीचे गए')}</small></div>
-        <div className="muted small" style={{ alignSelf: 'center' }}>{tx(lang, `out of ${all.length} positions`, `${all.length} स्थानों में से`)}</div>
+
+      <div className="kpis">
+        <div><b>{lead.length}<small> / {all.length}</small></b><span>{tx(lang, 'measures where we are #1', 'पैमानों पर हम #1')}</span></div>
+        <div><b>{top3.length}<small> / {all.length}</small></b><span>{tx(lang, 'in the top 3', 'टॉप 3 में')}</span></div>
+        {model.prev_month && <>
+          <div><b className="good-t">{up.length}</b><span>{tx(lang, `improved rank since ${monthLabel(model.prev_month, lang)}`, `${monthLabel(model.prev_month, lang)} से रैंक सुधरी`)}</span></div>
+          <div><b className={down.length ? 'warn-t' : ''}>{down.length}</b><span>{tx(lang, 'lost rank', 'रैंक गिरी')}</span></div>
+        </>}
       </div>
+
+      {notes.length > 0 && <ul className="takeaways">{notes.map(([t, n], i) => <li key={i} className={t}>{n}</li>)}</ul>}
+
       <div className="table-wrap" style={{ maxHeight: 'none', border: 0 }}>
         <table className="standings">
           <thead><tr><th></th>{CORE4.map(k => <th key={k}>{kName(k, lang)}</th>)}</tr></thead>
@@ -267,14 +324,13 @@ function Standings({ S, model, p, setP }) {
             {PLATS.map((pp, i) => (
               <tr key={pp} className={pp === p ? 'sel' : ''} onClick={() => setP(pp)} style={{ cursor: 'pointer' }}>
                 <th style={{ borderLeft: `5px solid ${PLATFORM_COLOR[pp]}` }}>{pName(pp, lang)}</th>
-                {cells[i].map(({ k, r, of }) => (
-                  <td key={k}>
-                    {r ? <div className="st-cell">
-                      <Pos rank={r.rank} />
-                      <div>
-                        <div className="st-val">{kVal(k, r.value, lang)} <Move rank={r.rank} prevRank={r.prevRank} /></div>
-                        <div className="muted small">{tx(lang, `#${r.rank} of ${of}`, `${of} में #${r.rank}`)}</div>
-                      </div>
+                {cells[i].map(c => (
+                  <td key={c.k}>
+                    {c.r ? <div className={'st tier-' + tierOf(c.r.rank, c.of)}>
+                      <div className="st-top"><span className="st-rank">#{c.r.rank}</span><span className="st-of">{tx(lang, `of ${c.of}`, `${c.of} में`)}</span>
+                        <span className="st-val" title={full(c.r.value)}>{kVal(c.k, c.r.value, lang)}</span></div>
+                      <div className="st-note">{gapNote(c, lang)}</div>
+                      <MoveText r={c.r} lang={lang} />
                     </div> : <span className="muted">–</span>}
                   </td>
                 ))}
@@ -282,6 +338,9 @@ function Standings({ S, model, p, setP }) {
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="chart-legend" style={{ marginTop: 8 }}>
+        {TIERS.map(([id, en, hi]) => <span key={id}><i className={'tier-sw tier-' + id} />{lang === 'hi' ? hi : en}</span>)}
       </div>
     </div>
   );
@@ -361,7 +420,7 @@ function CatchUp({ S, model, p, gain }) {
         `${short(P)} से ठीक ऊपर और ठीक नीचे के चैनल। "महीने" मानते हैं कि इस महीने जैसी बढ़त जारी रहेगी।`)}</div>
       <div className="grid g2">
         <div><div className="field" style={{ marginBottom: 6 }}>{tx(lang, 'Ahead of us', 'हमसे आगे')}</div>
-          <div className="cu-list">{ahead.length ? ahead.map(n => card(n, true)) : <div className="cu good"><div className="cu-name">🥇 {tx(lang, 'Nobody: we are #1', 'कोई नहीं: हम नंबर 1')}</div></div>}</div></div>
+          <div className="cu-list">{ahead.length ? ahead.map(n => card(n, true)) : <div className="cu good"><div className="cu-name">{tx(lang, 'Nobody: we are #1', 'कोई नहीं: हम नंबर 1')}</div></div>}</div></div>
         <div><div className="field" style={{ marginBottom: 6 }}>{tx(lang, 'Behind us', 'हमसे पीछे')}</div>
           <div className="cu-list">{behind.length ? behind.map(n => card(n, false)) : <span className="muted">–</span>}</div></div>
       </div>
@@ -460,7 +519,7 @@ function RecordSection({ S, model, p }) {
           <div className="table-wrap" style={{ maxHeight: 'none' }}>
             <table>
               <thead><tr><th>{tx(lang, 'Measure', 'पैमाना')}</th><th>{tx(lang, 'Best month', 'सबसे अच्छा महीना')}</th><th>{tx(lang, 'Worst month', 'सबसे खराब महीना')}</th>
-                <th className="n">{tx(lang, 'Months at #1', '#1 पर महीने')}</th><th className="n">{tx(lang, '#1 streak', '#1 लगातार')}</th></tr></thead>
+                <th className="n">{tx(lang, 'Months at #1', '#1 पर महीने')}</th><th className="n">{tx(lang, 'At #1 now', 'अभी #1 पर')}</th></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.k}>
@@ -468,7 +527,7 @@ function RecordSection({ S, model, p }) {
                     <td>{r.best ? <><span className="good-t">▲ {monthLabel(r.best.m, lang)}</span><div className="muted small">{kVal(r.k, r.best.v, lang)} · #{r.best.r}</div></> : '–'}</td>
                     <td>{r.worst ? <><span className="bad-t">▼ {monthLabel(r.worst.m, lang)}</span><div className="muted small">{kVal(r.k, r.worst.v, lang)} · #{r.worst.r}</div></> : '–'}</td>
                     <td className="n">{r.n ? <><b>{r.top}</b> <span className="muted small">/ {r.n}</span></> : '–'}</td>
-                    <td className="n">{r.streak ? <span>🔥 {r.streak}</span> : '–'}</td>
+                    <td className="n">{r.streak ? tx(lang, `${r.streak} month${r.streak > 1 ? 's' : ''} in a row`, `लगातार ${r.streak} महीने`) : '–'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -487,8 +546,8 @@ function Record({ rec, P, p, months }) {
   return (
     <div className="card" ref={ref}>
       <div className="card-head">
-        <div><h3>{tx(lang, `${short(P)} vs each rival · ${pName(p, lang)}`, `${short(P)} बनाम हर प्रतिस्पर्धी · ${pName(p, lang)}`)}</h3>
-          <div className="card-sub">{tx(lang, `Win–loss record: each month × followers, engagement, video views, posts (${months} month${months > 1 ? 's' : ''}). Toughest rivals first.`,
+        <div><h3>{tx(lang, `${short(P)} head-to-head · ${pName(p, lang)}`, `${short(P)} बनाम हर प्रतिस्पर्धी · ${pName(p, lang)}`)}</h3>
+          <div className="card-sub">{tx(lang, `Head-to-head: each month × followers, engagement, video views, posts (${months} month${months > 1 ? 's' : ''}). Toughest rivals first.`,
             `जीत–हार: हर महीना × फ़ॉलोअर्स, एंगेजमेंट, वीडियो व्यूज़, पोस्ट (${months} महीने)। सबसे कड़े प्रतिस्पर्धी पहले।`)}</div></div>
         <button className="btn small ghost no-export" onClick={() => savePng(ref.current, 'win loss record')}>⤓ PNG</button>
       </div>
@@ -499,8 +558,8 @@ function Record({ rec, P, p, months }) {
             <tr key={r.name}>
               <td className="lg-name"><span>{short(r.name)}</span>
                 <div className="wl"><i className="w" style={{ width: `${wp}%` }} /><i className="l" style={{ width: `${100 - wp}%` }} /></div></td>
-              <td className="lg-val"><span className="good-t">{r.w}W</span> – <span className="bad-t">{r.l}L</span></td>
-              <td className="lg-chg">{r.l === 0 ? '✅' : r.w === 0 ? '❌' : `${wp}%`}</td>
+              <td className="lg-val"><span className="good-t">{tx(lang, `${r.w} won`, `${r.w} जीते`)}</span> · <span className="muted">{tx(lang, `${r.l} lost`, `${r.l} हारे`)}</span></td>
+              <td className="lg-chg">{r.l === 0 ? tx(lang, 'All won', 'सब जीते') : r.w === 0 ? tx(lang, 'All lost', 'सब हारे') : `${wp}%`}</td>
             </tr>
           );
         })}
