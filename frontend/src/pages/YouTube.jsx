@@ -230,7 +230,8 @@ function Overview({ M }) {
   const ref = useRef(null);
   const cells = MEASURES.map(m => cellOf(M, m)).filter(c => c.r);
   const first = cells.filter(c => c.r.rank === 1).length, top3 = cells.filter(c => c.r.rank <= 3).length;
-  const dayWins = M.days.filter(day => ranks(M.names, n => M.byDay[n][day]?.v ?? null).map[M.P] === 1).length;
+  const dayRank = M.days.map(day => ranks(M.names, n => M.byDay[n][day]?.v ?? null).map[M.P]);
+  const dayWins = dayRank.filter(r => r === 1).length, dayTop3 = dayRank.filter(r => r && r <= 3).length;
   const daysWithData = M.days.filter(day => M.names.some(n => M.byDay[n][day])).length;
   const notes = [];
   const sorted = [...cells].sort((a, b) => a.r.rank / a.of - b.r.rank / b.of);
@@ -262,7 +263,10 @@ function Overview({ M }) {
         <div className="kpis">
           <div><b>{first}<small> / {cells.length}</small></b><span>{tx(lang, 'measures where we are #1', 'पैमानों पर हम #1')}</span></div>
           <div><b>{top3}<small> / {cells.length}</small></b><span>{tx(lang, 'in the top 3', 'टॉप 3 में')}</span></div>
-          <div><b>{dayWins}<small> / {daysWithData}</small></b><span>{tx(lang, 'days with the most views', 'दिन सबसे ज़्यादा व्यूज़')}</span></div>
+          <div title={tx(lang, 'Days when our videos got more views than every other channel. See the Day by day tab.', 'जिन दिनों हमारे वीडियो को बाकी सभी चैनलों से ज़्यादा व्यूज़ मिले। दिन-ब-दिन टैब देखें।')}>
+            <b>{dayWins}<small> / {daysWithData}</small></b>
+            <span>{tx(lang, 'days we were #1 on views', 'दिन हम व्यूज़ में #1 रहे')}</span>
+            <span className="muted small" style={{ fontWeight: 600 }}>{tx(lang, `top 3 on ${dayTop3} day${dayTop3 === 1 ? '' : 's'}`, `${dayTop3} दिन टॉप 3 में`)}</span></div>
           <div><b>{num(M.tot[M.P].n)}</b><span>{tx(lang, 'videos we posted', 'हमारे पोस्ट किए वीडियो')}</span></div>
         </div>
         <ul className="takeaways">{notes.map(([t, n], i) => <li key={i} className={t}>{n}</li>)}</ul>
