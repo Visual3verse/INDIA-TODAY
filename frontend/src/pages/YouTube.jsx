@@ -10,7 +10,7 @@ import { median, ranks } from '../analytics.js';
 import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
-import Dashboard, { HeadToHead } from './YtDashboard.jsx';
+import SimpleDashboard, { CategoryNumbers, FormatNumbers } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
    Every number is one channel's own videos. Channels are compared, never added together. */
@@ -36,14 +36,11 @@ const SECTIONS = [
 ];
 /** Inside each format tab. */
 const SUBS = [
-  ['overview', 'Where we stand', 'हम कहाँ हैं'],
-  ['deep', 'Deep analysis', 'गहरा विश्लेषण'],
-  ['periods', 'Day · Week · Month', 'दिन · हफ़्ता · महीना'],
+  ['numbers', 'Numbers', 'आँकड़े'],
   ['categories', 'Categories', 'कैटेगरी'],
-  ['length', 'Video length', 'वीडियो की लंबाई'],
-  ['time', 'Best time (IST)', 'सही समय (IST)'],
+  ['periods', 'Day · Week · Month', 'दिन · हफ़्ता · महीना'],
+  ['deep', 'Deep analysis', 'गहरा विश्लेषण'],
   ['top', 'Top videos', 'टॉप वीडियो'],
-  ['rivals', 'Vs competitors', 'प्रतिस्पर्धियों से तुलना'],
 ];
 
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -89,11 +86,11 @@ export default function YouTube({ meta }) {
   const [P, setP] = useState(null);
   const [on, setOn] = useState(null);
   const [sec, setSec] = useState('overview');
-  const [sub, setSub] = useState('overview');   // section inside a format tab
+  const [sub, setSub] = useState('numbers');   // section inside a format tab
   const [perM, setPerM] = useState('v');         // measure the Day · Week · Month section opens with
   const [cat0, setCat0] = useState(null);       // category the Categories section opens with
   /** open('short' | 'video' | 'live' | 'overview', section, measure, category) */
-  const open = (tab, s2 = 'overview', m, cat) => { if (m) setPerM(m); setCat0(cat || null); setSub(s2); setSec(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const open = (tab, s2 = 'numbers', m, cat) => { if (m) setPerM(m); setCat0(cat || null); setSub(s2); setSec(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   useEffect(() => {        // first load: find the data, open the newest full month
     api('/api/yt/data').then(x => {
@@ -163,7 +160,7 @@ export default function YouTube({ meta }) {
         {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} className={'tab-' + id} onClick={() => open(id)}>
           {id !== 'overview' && <i className="tab-dot" style={{ background: FMT[id][2] }} />}{lang === 'hi' ? hi : en}</button>)}
       </div>
-      {sec === 'overview' && <Dashboard Ms={Ms} d={d} open={open} />}
+      {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} />}
       {sec !== 'overview' && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </>
   );
@@ -526,14 +523,9 @@ function Lengths({ M, d }) {
 /* ---------------- day · week · month ---------------- */
 
 const PER_M = [
-  ['n', 'Videos posted', 'पोस्ट किए वीडियो', o => o.n || null, true],
-  ['v', 'Views', 'व्यूज़', o => o.v || null],
-  ['mx', 'Top video views', 'टॉप वीडियो के व्यूज़', o => o.mx || null],
+  ['n', 'Posts', 'पोस्ट', o => o.n || null, true],
   ['l', 'Likes', 'लाइक', o => o.l || null],
   ['c', 'Comments', 'कमेंट', o => o.c || null],
-  ['a', 'Actions', 'एक्शन', o => (o.l + o.c) || null],
-  ['pv', 'Views per video', 'प्रति वीडियो व्यूज़', o => div(o.v, o.n)],
-  ['apv', 'Actions per video', 'प्रति वीडियो एक्शन', o => div(o.l + o.c, o.n)],
 ];
 const GRAN = [['day', 'Day', 'दिन'], ['week', 'Week', 'हफ़्ता'], ['month', 'Month', 'महीना']];
 
@@ -565,7 +557,7 @@ function Periods({ M, m0 = 'v', embedded }) {
   const ref = useRef(null), ref2 = useRef(null);
   const [g, setG] = useState('day');
   const [mk, setMk] = useState(m0);
-  const [, en, hi, get, isCount] = PER_M.find(x => x[0] === mk);
+  const [, en, hi, get, isCount] = PER_M.find(x => x[0] === mk) || PER_M[0];
   const mname = lang === 'hi' ? hi : en;
   const f = isCount ? (v => (v === null ? '–' : v.toLocaleString('en-US'))) : num;
   const P = M.P;
@@ -590,41 +582,11 @@ function Periods({ M, m0 = 'v', embedded }) {
         </div>
       </div>
 
-      <div className="kpis">
-        <div><b>{won}<small> / {per.length}</small></b><span>{tx(lang, `${gname}s ${P} was #1 on ${mname.toLowerCase()}`, `${gname} ${P} ${mname} में #1`)}</span></div>
-        <div><b>{top3}<small> / {per.length}</small></b><span>{tx(lang, `${gname}s in the top 3`, `${gname} टॉप 3 में`)}</span></div>
-        {bestP && <div><b className="good-t">#{bestP.rk.map[P]}</b><span>{tx(lang, `best: ${bestP.label}`, `सबसे अच्छा: ${bestP.label}`)}</span></div>}
-        {worstP && <div><b className="warn-t">#{worstP.rk.map[P]}</b><span>{tx(lang, `weakest: ${worstP.label}`, `सबसे कमज़ोर: ${worstP.label}`)}</span></div>}
-      </div>
-
-      {cal && (
-        <div className="card" ref={ref}>
-          <div className="card-head">
-            <div><h3>{tx(lang, `${P}'s rank every day · ${mname}`, `हर दिन ${P} की रैंक · ${mname}`)}</h3>
-              <div className="card-sub">{tx(lang, 'Each box: our rank that day, our number, and who was #1.', 'हर बॉक्स: उस दिन हमारी रैंक, हमारा आँकड़ा और #1 कौन था।')}</div></div>
-            <button className="btn small ghost no-export" onClick={() => savePng(ref.current, 'youtube daily rank')}>⤓ PNG</button>
-          </div>
-          <div className="cal">
-            {[0, 1, 2, 3, 4, 5, 6].map(i => <div key={i} className="cal-h">{wdLabel(i, lang)}</div>)}
-            {cal.map((x, i) => x ? (
-              <div key={x.key} className={'cal-d st tier-' + (x.rk.map[P] ? tierOf(x.rk.map[P], x.rk.of) : 'mid')}
-                title={`${x.label}: #${x.rk.map[P]} · ${f(x.us)}${x.rk.map[P] > 1 ? ` · #1 ${x.lead} ${f(x.leadV)}` : ''}`}>
-                <div className="cal-date">{dayLabel(x.key, lang)}</div>
-                <div className="cal-rank">{x.rk.map[P] ? `#${x.rk.map[P]}` : '–'}</div>
-                <div className="cal-val">{f(x.us)}</div>
-                {!narrow && <div className="cal-win">{x.rk.map[P] === 1 ? tx(lang, 'we led', 'हम आगे') : x.lead ? `#1 ${x.lead}` : ''}</div>}
-              </div>
-            ) : <div key={'e' + i} />)}
-          </div>
-          <TierLegend />
-        </div>
-      )}
-
       {per.length > 1 && (
         <ChartCard title={tx(lang, `${mname} by ${gname}`, `${gname} के हिसाब से ${mname}`)}
-          sub={tx(lang, `${P} against the #1 channel of each ${gname} and the typical rival.${['v', 'mx', 'pv', 'a', 'l', 'c', 'apv'].includes(mk) ? ' Views, likes and comments belong to the videos posted in that period, counted when the file was made.' : ''}`,
-            `${P} बनाम हर ${gname} का #1 चैनल और आम प्रतिस्पर्धी।${['v', 'mx', 'pv', 'a', 'l', 'c', 'apv'].includes(mk) ? ' व्यूज़, लाइक और कमेंट उस अवधि में पोस्ट हुए वीडियो के हैं, फ़ाइल बनने तक।' : ''}`)}
-          legend={<div className="chart-legend"><span><i style={{ background: RED }} />{P}</span><span><i style={{ background: RIVAL }} />{tx(lang, '#1 of the period', 'उस अवधि का #1')}</span>
+          sub={tx(lang, `${P} against the highest channel of each ${gname} and the typical competitor.${['v', 'mx', 'pv', 'a', 'l', 'c', 'apv'].includes(mk) ? ' Views, likes and comments belong to the videos posted in that period, counted when the file was made.' : ''}`,
+            `${P} बनाम हर ${gname} का सबसे ज़्यादा वाला चैनल और आम प्रतिस्पर्धी।${['v', 'mx', 'pv', 'a', 'l', 'c', 'apv'].includes(mk) ? ' व्यूज़, लाइक और कमेंट उस अवधि में पोस्ट हुए वीडियो के हैं, फ़ाइल बनने तक।' : ''}`)}
+          legend={<div className="chart-legend"><span><i style={{ background: RED }} />{P}</span><span><i style={{ background: RIVAL }} />{tx(lang, 'Highest channel', 'सबसे ज़्यादा वाला चैनल')}</span>
             <span><i style={{ background: TYPICAL }} />{tx(lang, 'Typical rival', 'आम प्रतिस्पर्धी')}</span></div>}>
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={per} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
@@ -632,7 +594,7 @@ function Periods({ M, m0 = 'v', embedded }) {
               <XAxis dataKey="label" tick={AX} interval={g === 'day' ? (narrow ? 6 : 2) : 0} tickFormatter={v => (g === 'day' ? v.replace(/^\S+\s/, '') : v)} />
               <YAxis tick={AX} tickFormatter={v => compact(v)} width={52} />
               <Tooltip content={<Tip render={p => <><b>{p[0].payload.label}</b>
-                <div>{P}: {f(p[0].payload.us)} (#{p[0].payload.rk.map[P]})</div><div>#1 {p[0].payload.lead}: {f(p[0].payload.leadV)}</div>
+                <div>{P}: {f(p[0].payload.us)}</div><div>{tx(lang, 'Highest', 'सबसे ज़्यादा')}: {p[0].payload.lead} {f(p[0].payload.leadV)}</div>
                 <div>{tx(lang, 'Typical rival', 'आम प्रतिस्पर्धी')}: {f(p[0].payload.typ)}</div></>} />} />
               <Line dataKey="typ" stroke={TYPICAL} strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
               <Line dataKey="leadV" stroke={RIVAL} strokeWidth={2} dot={false} isAnimationActive={false} />
@@ -645,30 +607,26 @@ function Periods({ M, m0 = 'v', embedded }) {
       <div className="card" ref={ref2}>
         <div className="card-head">
           <div><h3>{tx(lang, `${mname}: every channel, ${gname} by ${gname}`, `${mname}: हर चैनल, ${gname}-दर-${gname}`)}</h3>
-            <div className="card-sub">{tx(lang, `Each box shows the channel’s ${mname.toLowerCase()} and its rank in that ${gname}. ${P} is the first column.`, `हर बॉक्स में उस ${gname} में चैनल का ${mname} और रैंक। ${P} पहला कॉलम है।`)}</div></div>
+            <div className="card-sub">{tx(lang, `${P} is the first column (red); channels are in order of their total ${mname.toLowerCase()}. The highest number in each row is in bold green.`, `${P} पहला कॉलम (लाल) है; चैनल अपने कुल ${mname} के क्रम में हैं। हर पंक्ति में सबसे बड़ा आँकड़ा हरे रंग में।`)}</div></div>
           <button className="btn small ghost no-export" onClick={() => savePng(ref2.current, `youtube ${mname} by ${g}`)}>⤓ PNG</button>
         </div>
         <div className="table-wrap" style={{ maxHeight: g === 'day' ? 620 : 'none' }}>
           <table className="wk pertable">
-            <thead><tr><th>{tx(lang, GRAN.find(x => x[0] === g)[1], GRAN.find(x => x[0] === g)[2])}</th><th className="n">{tx(lang, 'Our rank', 'हमारी रैंक')}</th>
-              {order.map(n => <th key={n} className={'n' + (n === P ? ' ours-h' : '')}>{n}</th>)}</tr></thead>
+            <thead><tr><th>{tx(lang, GRAN.find(x => x[0] === g)[1], GRAN.find(x => x[0] === g)[2])}</th>{order.map(n => <th key={n} className={'n' + (n === P ? ' ours-h' : '')}>{n}</th>)}</tr></thead>
             <tbody>
               {per.map(p => (
                 <tr key={p.key}>
                   <td><b>{p.label}</b>{p.sub && <div className="muted small">{p.sub}</div>}</td>
-                  <td className="n"><b className={p.rk.map[P] === 1 ? 'good-t' : p.rk.map[P] > Math.ceil(p.rk.of * 2 / 3) ? 'warn-t' : ''}>#{p.rk.map[P] ?? '–'}</b></td>
-                  {order.map(n => { const r = p.rk.map[n]; return <td key={n} className={'n ' + (r ? 'tier-' + tierOf(r, p.rk.of) : '') + (n === P ? ' ours-c' : '')}>{f(get(p.agg[n]))}{r ? <small> #{r}</small> : null}</td>; })}
+                  {order.map(n => <td key={n} className={'n' + (n === P ? ' ours-c' : '') + (p.rk.map[n] === 1 ? ' top-c' : '')}>{f(get(p.agg[n]))}</td>)}
                 </tr>
               ))}
               <tr className="tot-row">
                 <td><b>{tx(lang, 'Whole period', 'पूरी अवधि')}</b></td>
-                <td className="n"><b>#{ranks(M.names, n => get(M.tot[n])).map[P] ?? '–'}</b></td>
                 {order.map(n => <td key={n} className={'n' + (n === P ? ' ours-c' : '')}><b>{f(get(M.tot[n]))}</b></td>)}
               </tr>
             </tbody>
           </table>
         </div>
-        <TierLegend />
       </div>
     </>
   );
@@ -838,14 +796,11 @@ function FormatPage({ f, M, d, on, range, sub, setSub, perM, cat0, open }) {
             live: tx(lang, 'Live streams: no length in the file, or 20 min+ with LIVE in the title', 'लाइव स्ट्रीम: फ़ाइल में लंबाई नहीं, या शीर्षक में LIVE के साथ 20 मिनट+')}[f]}</div></div>
         <div className="fp-subs">{SUBS.map(([id, en, hi]) => <button key={id} aria-pressed={sub === id} onClick={() => setSub(id)}>{lang === 'hi' ? hi : en}</button>)}</div>
       </div>
-      {sub === 'overview' && <FormatOverview M={M} setSub={setSub} />}
-      {sub === 'deep' && <DeepAnalysis M={M} range={range} />}
+      {sub === 'numbers' && <FormatNumbers M={M} />}
+      {sub === 'categories' && <CategoryNumbers key={cat0 || 'all'} M={M} d={d} t0={cat0} />}
       {sub === 'periods' && <Periods key={perM} M={M} m0={perM} />}
-      {sub === 'categories' && <Categories key={cat0 || 'all'} M={M} d={d} on={on} range={range} t0={cat0} />}
-      {sub === 'length' && <Lengths M={M} d={d} />}
-      {sub === 'time' && <BestTime M={M} />}
+      {sub === 'deep' && <DeepAnalysis M={M} range={range} />}
       {sub === 'top' && <TopVideos M={M} range={range} />}
-      {sub === 'rivals' && <HeadToHead M={M} open={() => setSub('periods')} label={name} />}
     </>
   );
 }
