@@ -144,6 +144,10 @@ def test_upload_and_analysis(client):
     assert v["total"] == 3 and v["rows"][0]["url"] == "https://y/a1" and v["rows"][0]["views"] == 5000
     assert v["rows"][0]["day"] == "2026-11-01" and v["rows"][0]["hour"] == 23 and v["rows"][0]["minute"] == 2
     assert client.get("/api/yt/videos?q=report").json()["total"] == 1
+    v2 = client.get("/api/yt/videos?channel=Aaj Tak&len_min=1&len_max=60").json()
+    assert v2["total"] == 1 and v2["sums"] == {"views": 300, "likes": 5, "comments": 1}
+    assert client.get("/api/yt/videos?channel=Aaj Tak&hour_from=23&hour_to=24").json()["total"] == 1
+    assert client.get("/api/yt/videos?weekday=0").json()["total"] == 2           # Mon 2 Nov: a2 and b2
     assert client.get("/api/yt/videos?fmt=short&start=2026-11-02&end=2026-11-02").json()["total"] == 2
 
     assert client.post("/api/yt/upload", files={"file": ("x.csv", b"a,b")}).status_code == 400

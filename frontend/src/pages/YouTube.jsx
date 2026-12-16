@@ -10,6 +10,7 @@ import { median, ranks } from '../analytics.js';
 import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
+import { DrillProvider, useDrill } from './YtDrill.jsx';
 import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
@@ -127,7 +128,7 @@ export default function YouTube({ meta }) {
     ({ Channel: c, Day: day, Format: FMT[f][0], Category: tname[t] || 'Other', Videos: n, Views: v, Likes: l, Comments: cm, Actions: l + cm, 'Top video views': mx }));
 
   return (
-    <>
+    <DrillProvider range={range} topicNames={d.topic_names}>
       <div className="banner yt-banner">
         <div>
           <div className="banner-eyebrow"><YtLogo size={16} /> {tx(lang, 'YouTube · Hindi news', 'यूट्यूब · हिंदी न्यूज़')}</div>
@@ -167,7 +168,7 @@ export default function YouTube({ meta }) {
       {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
       {sec === 'daily' && <DailyTab Ms={Ms} />}
       {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
-    </>
+    </DrillProvider>
   );
 }
 
@@ -563,6 +564,7 @@ function sumDays(M, n, ds) {
 
 function Periods({ M, m0 = 'v', embedded }) {
   const { lang } = useLang();
+  const drill = useDrill();
   const narrow = useNarrow();
   const ref = useRef(null), ref2 = useRef(null);
   const [g, setG] = useState('day');
@@ -617,7 +619,7 @@ function Periods({ M, m0 = 'v', embedded }) {
       <div className="card" ref={ref2}>
         <div className="card-head">
           <div><h3>{tx(lang, `${mname}: every channel, ${gname} by ${gname}`, `${mname}: हर चैनल, ${gname}-दर-${gname}`)}</h3>
-            <div className="card-sub">{tx(lang, `${P} is the first column (red); channels are in order of their total ${mname.toLowerCase()}. The highest number in each row is in bold green.`, `${P} पहला कॉलम (लाल) है; चैनल अपने कुल ${mname} के क्रम में हैं। हर पंक्ति में सबसे बड़ा आँकड़ा हरे रंग में।`)}</div></div>
+            <div className="card-sub">{tx(lang, `${P} is the first column (red); channels are in order of their total ${mname.toLowerCase()}. The highest number in each row is in bold green. Click any number to see those videos.`, `${P} पहला कॉलम (लाल) है; चैनल अपने कुल ${mname} के क्रम में हैं। हर पंक्ति में सबसे बड़ा आँकड़ा हरे रंग में।`)}</div></div>
           <button className="btn small ghost no-export" onClick={() => savePng(ref2.current, `youtube ${mname} by ${g}`)}>⤓ PNG</button>
         </div>
         <div className="table-wrap" style={{ maxHeight: g === 'day' ? 620 : 'none' }}>
@@ -627,7 +629,8 @@ function Periods({ M, m0 = 'v', embedded }) {
               {per.map(p => (
                 <tr key={p.key}>
                   <td><b>{p.label}</b>{p.sub && <div className="muted small">{p.sub}</div>}</td>
-                  {order.map(n => <td key={n} className={'n' + (n === P ? ' ours-c' : '') + (p.rk.map[n] === 1 ? ' top-c' : '')}>{f(get(p.agg[n]))}</td>)}
+                  {order.map(n => <td key={n} className={'n pickc' + (n === P ? ' ours-c' : '') + (p.rk.map[n] === 1 ? ' top-c' : '')}
+                    onClick={() => p.agg[n].n && drill({ channel: n, fmt: M.fmt, topic: M.topic || undefined, start: p.days[0], end: p.days.at(-1), title: `${n} · ${FMT[M.fmt][lang === 'hi' ? 1 : 0]} · ${p.label}` })}>{f(get(p.agg[n]))}</td>)}
                 </tr>
               ))}
               <tr className="tot-row">
@@ -863,6 +866,7 @@ const WD = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
 
 function DeepAnalysis({ M, range }) {
   const { lang } = useLang();
+  const drill = useDrill();
   const [ins, setIns] = useState(null);
   const [dim, setDim] = useState('topic');
   const refT = useRef(null);
@@ -905,7 +909,23 @@ function DeepAnalysis({ M, range }) {
   const lag = rows.filter(r => ok(r) && r.gap !== null && r.gap <= -0.25).sort((a, b) => a.gap * a.us.n - b.gap * b.us.n).slice(0, 6);
   const overpost = rows.filter(r => ok(r) && r.dim !== 'title' && r.us.share >= Math.max(5, r.mk.share * 1.4) && r.liftV < 0.85).sort((a, b) => b.us.share - a.us.share).slice(0, 4);
 
-  const Item = ({ r, children }) => <li><span className="dp-dim">{dimName(r.key)}</span><b>{label(r.key)}</b><span className="dp-txt">{children}</span></li>;
+  const HB = { '12–6 AM': [0, 6], '6–9 AM': [6, 9], '9 AM–12 PM': [9, 12], '12–3 PM': [12, 15], '3–6 PM': [15, 18], '6–9 PM': [18, 21], '9 PM–12 AM': [21, 24] };
+  const LB = { '0': [0, 0], '0-5': [1, 300], '5-10': [301, 600], '10-20': [601, 1200], '20-60': [1201, 3600], '60+': [3601, undefined] };
+  const filt = key => {
+    const [dm, k] = key.split('|');
+    if (dm === 'topic') return { topic: k };
+    if (dm === 'length') return { len_min: LB[k]?.[0], len_max: LB[k]?.[1] };
+    if (dm === 'hour') return { hour_from: HB[k]?.[0], hour_to: HB[k]?.[1] };
+    if (dm === 'weekday') return { weekday: WD[k] };
+    return null;                                   // title style: no filter for it
+  };
+  const Item = ({ r, children }) => {
+    const fl = filt(r.key);
+    return (
+      <li className={fl ? 'pick' : ''} onClick={fl ? () => drill({ channel: P, fmt: M.fmt, ...fl, extra: `${dimName(r.key)}: ${label(r.key)}`, title: `${P} · ${fname} · ${label(r.key)}` }) : undefined}>
+        <span className="dp-dim">{dimName(r.key)}{fl && <span className="vv-arrow"> · {tx(lang, 'videos ›', 'वीडियो ›')}</span>}</span><b>{label(r.key)}</b><span className="dp-txt">{children}</span></li>
+    );
+  };
   const tbl = rows.filter(r => r.dim === dim && (r.us?.n || r.mk.share)).sort((a, b) => {
     if (dim === 'hour') return ins.hour_blocks.indexOf(a.key.split('|')[1]) - ins.hour_blocks.indexOf(b.key.split('|')[1]);
     if (dim === 'weekday') return WD[a.key.split('|')[1]] - WD[b.key.split('|')[1]];
@@ -915,8 +935,8 @@ function DeepAnalysis({ M, range }) {
   return (
     <>
       <div className="dp-verdict">
-        <div><small>{tx(lang, `${fname} · our views per video`, `${fname} · हमारे प्रति वीडियो व्यूज़`)}</small><b>{num(B.avg)}</b><span>{tx(lang, `typical rival ${num(mkBase.avg)}`, `आम प्रतिस्पर्धी ${num(mkBase.avg)}`)}</span></div>
-        <div><small>{tx(lang, `${fname} · actions per 1K views`, `${fname} · प्रति 1K व्यूज़ एक्शन`)}</small><b>{B.apk ?? '–'}</b><span>{tx(lang, `typical rival ${mkBase.apk ?? '–'}`, `आम प्रतिस्पर्धी ${mkBase.apk ?? '–'}`)}</span></div>
+        <div><small>{tx(lang, `${fname} · our views per video`, `${fname} · हमारे प्रति वीडियो व्यूज़`)}</small><b>{num(B.avg)}</b><span>{tx(lang, `typical competitor ${num(mkBase.avg)}`, `आम प्रतिस्पर्धी ${num(mkBase.avg)}`)}</span></div>
+        <div><small>{tx(lang, `${fname} · actions per 1K views`, `${fname} · प्रति 1K व्यूज़ एक्शन`)}</small><b>{B.apk ?? '–'}</b><span>{tx(lang, `typical competitor ${mkBase.apk ?? '–'}`, `आम प्रतिस्पर्धी ${mkBase.apk ?? '–'}`)}</span></div>
         <div><small>{tx(lang, `${fname} · actions per video`, `${fname} · प्रति वीडियो एक्शन`)}</small><b>{B.apv}</b><span>{tx(lang, `${cnt(B.n)} videos`, `${cnt(B.n)} वीडियो`)}</span></div>
         <p>{tx(lang, `How to read this: every group below compares our ${fname.toLowerCase()} in that group with our usual ${fname.toLowerCase()} (what lifted us), and with the typical competitor in the same group (where we lag). Groups need at least ${minN} of our videos.`,
           `कैसे पढ़ें: नीचे हर समूह में हमारे ${fname} की तुलना हमारे आम ${fname} से (किससे फ़ायदा हुआ) और उसी समूह में आम प्रतिस्पर्धी से (कहाँ पीछे) की गई है। समूह में हमारे कम से कम ${minN} वीडियो होने चाहिए।`)}</p>

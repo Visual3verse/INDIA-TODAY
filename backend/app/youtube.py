@@ -391,8 +391,11 @@ def top(start: str | None = None, end: str | None = None, channel: str = "", fmt
 
 @router.get("/videos")
 def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
-           upload_id: int | None = None, sort: str = "views", offset: int = 0, limit: int = 50, db: Session = Depends(get_db)):
-    """The stored videos the analysis uses, page by page, with filters."""
+           upload_id: int | None = None, sort: str = "views", offset: int = 0, limit: int = 50,
+           len_min: int | None = None, len_max: int | None = None, hour_from: int | None = None, hour_to: int | None = None,
+           weekday: int | None = None, db: Session = Depends(get_db)):
+    """The stored videos the analysis uses, page by page, with filters (length in seconds, both ends included;
+    hour_from <= IST hour < hour_to; weekday 0 = Monday). Also returns the totals of the matching videos."""
     ensure_topics(db)
     w = []
     if channel:
@@ -409,13 +412,24 @@ def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start
         w.append(YtVideo.day <= date.fromisoformat(end))
     if upload_id:
         w.append(YtVideo.upload_id == upload_id)
+    if len_min is not None:
+        w.append(YtVideo.length_s >= len_min)
+    if len_max is not None:
+        w.append(YtVideo.length_s <= len_max)
+    if hour_from is not None:
+        w.append(YtVideo.hour >= hour_from)
+    if hour_to is not None:
+        w.append(YtVideo.hour < hour_to)
+    if weekday is not None:
+        w.append(YtVideo.weekday == weekday)
     order = {"views": YtVideo.views.desc(), "newest": YtVideo.published.desc(), "oldest": YtVideo.published.asc(),
              "likes": YtVideo.likes.desc(), "comments": YtVideo.comments.desc(),
              "actions": (YtVideo.likes + YtVideo.comments).desc()}.get(sort, YtVideo.views.desc())
-    total = db.scalar(select(func.count()).select_from(YtVideo).where(*w))
+    total, tv, tl, tc = db.execute(select(func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes), func.sum(YtVideo.comments))
+                                   .select_from(YtVideo).where(*w)).one()
     rows = db.scalars(select(YtVideo).where(*w).order_by(order, YtVideo.id).offset(max(0, offset)).limit(max(1, min(limit, 200))))
     chans = [c for (c,) in db.execute(select(YtVideo.channel).distinct().order_by(YtVideo.channel))]
-    return {"total": total, "offset": offset, "channels": chans, "topic_names": TOPIC_NAMES, "rows": [
+    return {"total": total, "sums": {"views": int(tv or 0), "likes": int(tl or 0), "comments": int(tc or 0)}, "offset": offset, "channels": chans, "topic_names": TOPIC_NAMES, "rows": [
         {"channel": v.channel, "title": v.title, "url": v.url, "published_utc": v.published.isoformat(), "day": v.day.isoformat(),
          "hour": v.hour, "minute": (v.published + IST).minute, "fmt": v.fmt, "topic": v.topic, "length_s": v.length_s,
          "views": v.views, "likes": v.likes, "comments": v.comments, "subscribers": v.subscribers, "upload_id": v.upload_id} for v in rows]}
