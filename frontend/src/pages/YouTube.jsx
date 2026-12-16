@@ -43,6 +43,28 @@ const SECTIONS = [
   ['daily', 'Daily', 'रोज़ाना'],
   ['length', 'Video length', 'वीडियो की लंबाई'],
 ];
+/** What each tab means: shown on hover and under the tabs. */
+const HELP = {
+  overview: ['The whole picture: overall trend of every channel, our posts by type, and Shorts, Long form and Live side by side.', 'पूरी तस्वीर: हर चैनल का कुल रुझान, प्रकार के हिसाब से हमारी पोस्ट, और शॉर्ट्स, लंबे वीडियो व लाइव साथ-साथ।'],
+  short: ['Only Shorts: vertical videos (checked with YouTube). Every number here counts Shorts alone.', 'सिर्फ़ शॉर्ट्स: वर्टिकल वीडियो (YouTube से जाँचे)। यहाँ हर आँकड़ा सिर्फ़ शॉर्ट्स का है।'],
+  video: ['Only Long form: horizontal uploads and premieres. Live streams are never counted here.', 'सिर्फ़ लंबे वीडियो: हॉरिज़ॉन्टल अपलोड और प्रीमियर। लाइव स्ट्रीम यहाँ कभी नहीं गिनी जातीं।'],
+  live: ['Only Live: live streams, whether kept on the channel afterwards or not.', 'सिर्फ़ लाइव: लाइव स्ट्रीम, चाहे बाद में चैनल पर रखी गई हों या नहीं।'],
+  kinds: ['How each video was published: normal upload, premiere, live stream kept as a video, live not saved, live now. Long form with and without live.', 'हर वीडियो कैसे पब्लिश हुआ: सामान्य अपलोड, प्रीमियर, वीडियो के रूप में रखी लाइव, सेव नहीं हुई लाइव, अभी लाइव।'],
+  viral: ['The biggest stories of the period: who covered each first, when we covered it, how late, or that we missed it.', 'अवधि की सबसे बड़ी खबरें: किसने पहले कवर की, हमने कब, कितनी देर से, या छूट गई।'],
+  local: ['News about a state, city, district or village: local vs national vs international, by state, and where we cover less.', 'किसी राज्य, शहर, ज़िले या गांव की खबरें: स्थानीय, राष्ट्रीय और अंतरराष्ट्रीय, राज्य के हिसाब से, और कहाँ हम कम कवर करते हैं।'],
+  daily: ['Day by day: posts, views, likes, comments and each per post, for any channel and format, with CSV.', 'दिन-ब-दिन: पोस्ट, व्यूज़, लाइक, कमेंट और प्रति पोस्ट, किसी भी चैनल और फ़ॉर्मेट के लिए, CSV के साथ।'],
+  length: ['By video length, from 0 seconds to over an hour: posts, views, likes and comments for every channel.', 'वीडियो की लंबाई के हिसाब से, 0 सेकंड से एक घंटे से ज़्यादा: हर चैनल की पोस्ट, व्यूज़, लाइक और कमेंट।'],
+};
+const SUB_HELP = {
+  numbers: ['The main numbers for this format: ours in large type, then every channel in a table and in sorted charts.', 'इस फ़ॉर्मेट के मुख्य आँकड़े: हमारे बड़े अक्षरों में, फिर हर चैनल टेबल और क्रमवार चार्ट में।'],
+  views: ['Everything about views: views, views per post, views per day and posts per day; by category and length; day by day.', 'व्यूज़ के बारे में सब: व्यूज़, प्रति पोस्ट व्यूज़, प्रति दिन व्यूज़ और प्रति दिन पोस्ट; कैटेगरी और लंबाई के हिसाब से; दिन-ब-दिन।'],
+  categories: ['Topics (politics, crime, religion …) worked out from titles. Click a category to open it in depth.', 'शीर्षक से तय विषय (राजनीति, अपराध, धर्म …)। गहराई से देखने के लिए कैटेगरी पर क्लिक करें।'],
+  length: ['This format by video length: length × channel table, our numbers per length, every channel per length.', 'लंबाई के हिसाब से यह फ़ॉर्मेट: लंबाई × चैनल टेबल, हर लंबाई में हमारे आँकड़े, हर चैनल।'],
+  periods: ['Posts, views, likes and comments for every channel, day by day, week by week or month by month.', 'हर चैनल की पोस्ट, व्यूज़, लाइक और कमेंट, दिन, हफ़्ते या महीने के हिसाब से।'],
+  deep: ['Why: what made our videos more engaging, what got more views, where we lag competitors and what we missed.', 'क्यों: किससे ज़्यादा एंगेजमेंट मिला, किससे ज़्यादा व्यूज़, कहाँ हम पीछे और क्या छूटा।'],
+  top: ['Our most-viewed videos in this format, and the most-viewed across all channels.', 'इस फ़ॉर्मेट में हमारे सबसे ज़्यादा देखे गए वीडियो, और सभी चैनलों के।'],
+};
+
 /** Inside each format tab. */
 const SUBS = [
   ['numbers', 'Numbers', 'आँकड़े'],
@@ -169,9 +191,10 @@ export default function YouTube({ meta }) {
       <Rivals model={model} on={new Set([...on].filter(n => n !== P))} setOn={s => setOn(new Set([...s, P]))} />
 
       <div className="sectabs" role="tablist">
-        {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} className={'tab-' + id} onClick={() => open(id)}>
+        {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} className={'tab-' + id + ' tip'} data-tip={HELP[id]?.[lang === 'hi' ? 1 : 0]} onClick={() => open(id)}>
           {FMT[id] && <i className="tab-dot" style={{ background: FMT[id][2] }} />}{lang === 'hi' ? hi : en}</button>)}
       </div>
+      {HELP[sec] && <div className="tab-help"><b>ⓘ</b> {HELP[sec][lang === 'hi' ? 1 : 0]}</div>}
       {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} />}
       {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
       {sec === 'daily' && <DailyTab Ms={Ms} />}
@@ -818,8 +841,9 @@ function FormatPage({ f, M, d, on, range, sub, setSub, perM, cat0, open }) {
           <div className="fp-def">{{ short: tx(lang, 'Vertical videos (checked with YouTube); videos not checked yet: up to 60 s, or up to 3 min tagged #shorts', 'वर्टिकल वीडियो (YouTube से जाँचे); बिना जाँच वाले: 60 सेकंड तक, या #shorts वाले 3 मिनट तक'),
             video: tx(lang, 'Horizontal uploads that are not live streams', 'लाइव के अलावा हॉरिज़ॉन्टल अपलोड'),
             live: tx(lang, 'Live streams: no length in the file, or 20 min+ with LIVE in the title', 'लाइव स्ट्रीम: फ़ाइल में लंबाई नहीं, या शीर्षक में LIVE के साथ 20 मिनट+')}[f]}</div></div>
-        <div className="fp-subs">{SUBS.map(([id, en, hi]) => <button key={id} aria-pressed={sub === id} onClick={() => setSub(id)}>{lang === 'hi' ? hi : en}</button>)}</div>
+        <div className="fp-subs">{SUBS.map(([id, en, hi]) => <button key={id} aria-pressed={sub === id} className="tip" data-tip={SUB_HELP[id]?.[lang === 'hi' ? 1 : 0]} onClick={() => setSub(id)}>{lang === 'hi' ? hi : en}</button>)}</div>
       </div>
+      {SUB_HELP[sub] && <div className="tab-help sub" style={{ '--fc': FMT[f][2] }}><b>ⓘ</b> {SUB_HELP[sub][lang === 'hi' ? 1 : 0]}</div>}
       {sub === 'numbers' && <FormatNumbers M={M} />}
       {sub === 'views' && <ViewsNumbers M={M} d={d} />}
       {sub === 'categories' && <CategoryNumbers key={cat0 || 'all'} M={M} d={d} t0={cat0} />}

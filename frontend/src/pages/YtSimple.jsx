@@ -118,6 +118,7 @@ function SortedBars({ rows, P, color, limit, show = num, onPick, controls = true
       {shown.map(r => (
         <div key={r.name} className={'sx-bar' + (r.name === P ? ' us' : '') + (onPick ? ' pick' : '') + (res.cut.has(r.name) ? ' cut' : '')} onClick={onPick ? () => onPick(r.name) : undefined}
           title={onPick ? 'View videos' : undefined}>
+          <span className={'sx-rk r' + Math.min(valid.findIndex(x => x.name === r.name) + 1, 4)}>{valid.findIndex(x => x.name === r.name) + 1}</span>
           <span className="sx-bar-n">{r.name}</span>
           <span className="sx-bar-t"><i style={{ width: `${r.v / max * 100}%`, background: r.name === P ? 'var(--red)' : color }} /></span>
           <span className="sx-bar-v" title={show === num ? full(r.v) : show(r.v)}>{show(r.v)}</span>
@@ -150,9 +151,10 @@ export function ChannelTable({ M, title, rowsOf }) {
       <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, 'Click a column title to sort; the highest number in each column is green; click a channel to see its videos.', 'क्रम के लिए कॉलम शीर्षक पर क्लिक करें; हर कॉलम का सबसे बड़ा आँकड़ा हरा; वीडियो के लिए चैनल पर क्लिक करें।')}</div>
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
         <table className="ct">
-          <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{ms.map(([k, label]) => <th key={k} className={'n sortable' + (by === k ? ' on' : '')} onClick={() => setBy(k)}>{label}{by === k ? ' ↓' : ''}</th>)}</tr></thead>
-          <tbody>{order.map(r => (
+          <thead><tr><th className="n">#</th><th>{tx(lang, 'Channel', 'चैनल')}</th>{ms.map(([k, label]) => <th key={k} className={'n sortable' + (by === k ? ' on' : '')} onClick={() => setBy(k)}>{label}{by === k ? ' ↓' : ''}</th>)}</tr></thead>
+          <tbody>{order.map((r, i) => (
             <tr key={r.name} className={r.name === P ? 'ours' : ''}>
+              <td className="n"><span className={'sx-rk r' + Math.min(i + 1, 4)}>{i + 1}</span></td>
               <td className="ct-n" onClick={() => drill({ channel: r.name, fmt: f, ...(r.f || {}), title: `${r.name} · ${fName(f, lang)}` })}><b>{r.name}</b> <span className="vv-arrow">›</span></td>
               {ms.map(([k, , g, show]) => { const v = g(r.o); return <td key={k} className={'n' + (v !== null && v === max[k] ? ' top-c' : '') + (by === k ? ' on' : '')} title={exact(k, v)}>{k === 'n' ? full(v) : show(v)}</td>; })}
             </tr>
@@ -382,8 +384,8 @@ function FormatsTable({ Ms }) {
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
         <table className={'ct ft' + (view === 'one' ? ' one' : '')}>
           <thead>
-            {view === 'all' && <tr><th />{FMTS.map(f => <th key={f} colSpan={ms.length} className="ft-g" style={{ '--fc': FMT[f][2] }}>{fName(f, lang)}</th>)}</tr>}
-            <tr><th className="ct-n">{tx(lang, 'Channel', 'चैनल')}</th>{cols.map(([f, k]) => {
+            {view === 'all' && <tr><th /><th />{FMTS.map(f => <th key={f} colSpan={ms.length} className="ft-g" style={{ '--fc': FMT[f][2] }}>{fName(f, lang)}</th>)}</tr>}
+            <tr><th className="n" title={tx(lang, 'Rank in the sorted column', 'चुने गए कॉलम में रैंक')}>#</th><th className="ct-n">{tx(lang, 'Channel', 'चैनल')}</th>{cols.map(([f, k]) => {
               const id = `${f}:${k}`;
               return <th key={id} className={'n sortable' + (sort === id ? ' on' : '') + (view === 'all' && k === 'n' ? ' ft-first' : '')} style={{ '--fc': FMT[f][2] }} onClick={() => setSort(id)}>
                 {view === 'one' ? <span className="ft-fmt"><i />{fName(f, lang)}</span> : label(k)}{sort === id ? ' ↓' : ''}</th>;
@@ -391,6 +393,7 @@ function FormatsTable({ Ms }) {
           </thead>
           <tbody>{order.map(n => (
             <tr key={n} className={n === P ? 'ours' : ''}>
+              <td className="n"><span className={'sx-rk r' + Math.min(rankedF.indexOf(n) + 1, 4)}>{rankedF.indexOf(n) + 1}</span></td>
               <td className="ct-n"><b>{n}</b></td>
               {cols.map(([f, k]) => {
                 const id = `${f}:${k}`, v = getv(n, f, k), mx = colMax[id];
@@ -415,16 +418,21 @@ function TrendTable({ chans, periods, rows, agg, get, show, mk, P, hidden, title
   const allDays = periods.flatMap(p => p.days);
   const whole = Object.fromEntries(chans.map(n => [n, get(agg(n, allDays))]));
   const vis = chans.filter(n => !hidden.has(n)).sort((a, b) => (a === P ? -1 : b === P ? 1 : order === 'asc' ? (whole[a] ?? -1) - (whole[b] ?? -1) : (whole[b] ?? -1) - (whole[a] ?? -1)));
-  const vals = vis.flatMap(n => rows.map(r => r[n])).filter(v => v !== null && v !== undefined);
-  const max = Math.max(1e-9, ...vals);
-  const colMax = rows.map(r => Math.max(...vis.map(n => r[n] ?? -Infinity)));
+  // rank and colour within each day / week (all channels shown), so channels are compared on the same day
+  const rankIn = rows.map(r => { const ord = vis.filter(n => r[n] !== null && r[n] !== undefined).sort((a, b) => r[b] - r[a]); return Object.fromEntries(ord.map((n, i) => [n, i + 1])); });
+  const colMax = rows.map(r => Math.max(1e-9, ...vis.map(n => r[n] ?? 0)));
+  const wholeRank = Object.fromEntries(vis.filter(n => whole[n] !== null && whole[n] !== undefined).sort((a, b) => whole[b] - whole[a]).map((n, i) => [n, i + 1]));
+  const shade = t => { const a = Math.max(0, Math.min(1, t)); const c0 = [239, 246, 255], c1 = [30, 64, 175];
+    return `rgb(${c0.map((x, i) => Math.round(x + (c1[i] - x) * Math.pow(a, 0.8))).join(',')})`; };
   const fmtCell = v => (v === null || v === undefined ? '–' : mk === 'n' ? Math.round(v).toLocaleString('en-US') : show(v));
   const csvCols = [{ k: 'name', label: tx(lang, 'Channel', 'चैनल'), num: false }, ...rows.map((r, i) => ({ k: 'p' + i, label: r.label })), { k: 'whole', label: tx(lang, 'Whole period', 'पूरी अवधि') }];
   const csvRows = vis.map(n => Object.fromEntries([['name', n], ...rows.map((r, i) => ['p' + i, r[n]]), ['whole', whole[n]]]));
   return (
     <div className="tt-wrap">
       <div className="tt-h"><b>{tx(lang, 'As a table', 'टेबल के रूप में')}</b>
-        <span className="sx-sub">{tx(lang, 'Darker = bigger. Green outline = the highest that ' + (g === 'day' ? 'day' : 'week') + '.', 'गहरा = बड़ा। हरी रेखा = उस ' + (g === 'day' ? 'दिन' : 'हफ़्ते') + ' का सबसे बड़ा।')}</span>
+        <span className="tt-key"><i style={{ background: 'rgb(239,246,255)' }} /><i style={{ background: 'rgb(147,174,224)' }} /><i style={{ background: 'rgb(30,64,175)' }} />
+          {tx(lang, `darker = bigger that ${g === 'day' ? 'day' : 'week'}`, `गहरा = उस ${g === 'day' ? 'दिन' : 'हफ़्ते'} बड़ा`)}
+          <span className="tt-rk r1">1</span><span className="tt-rk r2">2</span><span className="tt-rk r3">3</span>{tx(lang, 'rank that ' + (g === 'day' ? 'day' : 'week'), 'उस ' + (g === 'day' ? 'दिन' : 'हफ़्ते') + ' की रैंक')}</span>
         <button className="png-b no-export" onClick={() => downloadCsv(`trend table ${title}`, csvCols, csvRows)}>⤓ CSV</button></div>
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
         <table className="tt">
@@ -433,9 +441,10 @@ function TrendTable({ chans, periods, rows, agg, get, show, mk, P, hidden, title
           <tbody>{vis.map(n => (
             <tr key={n} className={n === P ? 'ours' : ''}>
               <td className="tt-n"><b>{n}</b></td>
-              {rows.map((r, i) => { const v = r[n]; const a = v === null || v === undefined ? 0 : Math.sqrt(Math.max(0, v) / max);
-                return <td key={i} className={v !== null && v === colMax[i] ? 'top' : ''} style={{ background: `rgba(${n === P ? '203,15,34' : '62,111,168'},${0.06 + a * 0.6})`, color: a > 0.62 ? '#fff' : undefined }} title={`${n} · ${r.label}: ${fmtCell(v)}`}>{fmtCell(v)}</td>; })}
-              <td className="tt-w"><b>{fmtCell(whole[n])}</b></td>
+              {rows.map((r, i) => { const v = r[n]; const t = v === null || v === undefined ? 0 : Math.max(0, v) / colMax[i]; const rk = rankIn[i][n];
+                return <td key={i} style={{ background: v === null || v === undefined ? '#FAFAFA' : shade(t), color: t > 0.55 ? '#fff' : '#1F2937' }} title={`${n} · ${r.label}: ${fmtCell(v)} · #${rk ?? '–'}`}>
+                  {rk && <span className={'tt-rk r' + Math.min(rk, 4)}>{rk}</span>}<span className="tt-v">{fmtCell(v)}</span></td>; })}
+              <td className="tt-w">{wholeRank[n] && <span className={'tt-rk r' + Math.min(wholeRank[n], 4)}>{wholeRank[n]}</span>}<b className="tt-v">{fmtCell(whole[n])}</b></td>
             </tr>
           ))}</tbody>
         </table>
