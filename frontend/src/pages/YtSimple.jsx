@@ -16,24 +16,31 @@ const fName = (f, lang) => (lang === 'hi' ? FMT[f][1] : FMT[f][0]);
 /** [key, label, value from {n: posts, l: likes, c: comments}, show as] */
 const per = (a, b) => (b ? a / b : null);
 const dec = v => (v === null || v === undefined ? '–' : v.toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 1 : 0 }));
+/** Days in the selected period (set by the page before it draws), for the per-day numbers. */
+let DAYS = 30;
+export const setPeriodDays = n => { DAYS = Math.max(1, n || 1); };
 export const METRICS = lang => [
   ['n', tx(lang, 'Posts', 'पोस्ट'), o => (o?.n ? o.n : null), num],
+  ['v', tx(lang, 'Views', 'व्यूज़'), o => (o?.n ? o.v : null), num],
   ['l', tx(lang, 'Likes', 'लाइक'), o => (o?.n ? o.l : null), num],
   ['c', tx(lang, 'Comments', 'कमेंट'), o => (o?.n ? o.c : null), num],
+  ['vpp', tx(lang, 'Views per post', 'प्रति पोस्ट व्यूज़'), o => (o ? per(o.v, o.n) : null), num],
   ['lpp', tx(lang, 'Likes per post', 'प्रति पोस्ट लाइक'), o => (o ? per(o.l, o.n) : null), dec],
   ['cpp', tx(lang, 'Comments per post', 'प्रति पोस्ट कमेंट'), o => (o ? per(o.c, o.n) : null), dec],
+  ['vpd', tx(lang, 'Views per day', 'प्रति दिन व्यूज़'), o => (o?.n ? o.v / DAYS : null), num],
 ];
-const exact = (k, v) => (k === 'lpp' || k === 'cpp' ? dec(v) : full(v));
+const PERK = new Set(['vpp', 'lpp', 'cpp', 'vpd', 'ppd']);
+const exact = (k, v) => (k === 'lpp' || k === 'cpp' || k === 'ppd' ? dec(v) : full(v));
 
 /** Big numbers for Aaj Tak in one format. */
-function BigNumbers({ M, compact, drill }) {
+function BigNumbers({ M, compact, drill, metrics }) {
   const { lang } = useLang();
   const o = M.tot[M.P];
   return (
     <>
     <div className={'sx-big' + (compact ? ' compact' : '')}>
-      {METRICS(lang).map(([k, label, get, show]) => (
-        <div key={k} className={k === 'lpp' || k === 'cpp' ? 'per' : ''}><span>{compact ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{compact || k === 'lpp' || k === 'cpp' ? show(get(o)) : full(get(o))}</b></div>
+      {(metrics || METRICS(lang)).filter(([k]) => !compact || k !== 'vpd').map(([k, label, get, show]) => (
+        <div key={k} className={PERK.has(k) ? 'per' : ''}><span>{compact ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{compact || PERK.has(k) ? show(get(o)) : full(get(o))}</b></div>
       ))}
     </div>
     {drill && <div className="sx-vv"><ViewVideos f={drill} /></div>}
@@ -411,6 +418,67 @@ export function DailyTab({ Ms }) {
 
       <h3 style={{ margin: '6px 0 10px' }}>{tx(lang, `Every channel · ${fName(f, lang)}`, `हर चैनल · ${fName(f, lang)}`)}</h3>
       <Periods key={f} M={M} m0="n" />
+    </>
+  );
+}
+
+/* ---------------- views: one place for views, views per post and per day ---------------- */
+
+export function ViewsNumbers({ M, d }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const f = M.fmt, P = M.P;
+  const VM = [
+    ['v', tx(lang, 'Views', 'व्यूज़'), o => (o?.n ? o.v : null), num],
+    ['vpp', tx(lang, 'Views per post', 'प्रति पोस्ट व्यूज़'), o => (o ? per(o.v, o.n) : null), num],
+    ['vpd', tx(lang, 'Views per day', 'प्रति दिन व्यूज़'), o => (o?.n ? o.v / DAYS : null), num],
+    ['ppd', tx(lang, 'Posts per day', 'प्रति दिन पोस्ट'), o => (o?.n ? o.n / DAYS : null), dec],
+  ];
+  const C = useMemo(() => catTotals(d, M.names, f), [d, M.names, f]);
+  const tn = Object.fromEntries((d.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
+  const cats = Object.keys(C).filter(k => C[k][P].n).sort((a, b) => C[b][P].v - C[a][P].v);
+  const L = useMemo(() => lengthCube(d, M.names, f), [d, M.names, f]);
+  const lens = (d.length_groups || []).filter(b => L[P][b]?.n);
+  const mini = (rows, key) => {
+    const max = Math.max(1, ...rows.map(r => r.v));
+    return (
+      <div className="sx-bars">{rows.map(r => (
+        <div key={r.k} className="sx-bar pick" onClick={() => drill({ channel: P, fmt: f, ...r.f, title: `${P} · ${r.name} · ${fName(f, lang)}`, extra: r.extra })}>
+          <span className="sx-bar-n">{r.name}</span><span className="sx-bar-t"><i style={{ width: `${r.v / max * 100}%`, background: FMT[f][2] }} /></span>
+          <span className="sx-bar-v" title={full(r.v)}>{num(r.v)}</span></div>
+      ))}</div>
+    );
+  };
+  return (
+    <>
+      <section className="sx-panel" style={{ '--fc': FMT[f][2] }}>
+        <header className="sx-h"><h2>{P} · {fName(f, lang)} · {tx(lang, 'views', 'व्यूज़')}</h2>
+          <span className="sx-sub">{tx(lang, `${DAYS} days · ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}`, `${DAYS} दिन · ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}`)}</span></header>
+        <BigNumbers M={M} metrics={VM} drill={{ channel: P, fmt: f, title: `${P} · ${fName(f, lang)}` }} />
+      </section>
+      <section className="sx-panel">
+        <header className="sx-h"><h2>{tx(lang, `Every channel · ${fName(f, lang)} views`, `हर चैनल · ${fName(f, lang)} व्यूज़`)}</h2>
+          <span className="sx-sub">{tx(lang, 'Sorted from most to least · click a channel to see its videos', 'सबसे ज़्यादा से सबसे कम · वीडियो देखने के लिए चैनल पर क्लिक करें')}</span></header>
+        <div className="sx-3 sx-4">
+          {VM.map(([k, label, get, show]) => (
+            <div key={k}><h3 className="sx-mh">{fName(f, lang)} · {label}</h3>
+              <SortedBars rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
+                onPick={n => drill({ channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
+          ))}
+        </div>
+      </section>
+      <div className="sx-cols two">
+        <section className="sx-panel">
+          <header className="sx-h"><h2>{tx(lang, 'Our views by category', 'कैटेगरी के हिसाब से हमारे व्यूज़')}</h2></header>
+          {mini(cats.map(k => ({ k, name: tn[k] || k, v: C[k][P].v, f: { topic: k } })))}
+        </section>
+        <section className="sx-panel">
+          <header className="sx-h"><h2>{tx(lang, 'Our views by video length', 'लंबाई के हिसाब से हमारे व्यूज़')}</h2></header>
+          {mini(lens.map(b => ({ k: b, name: lgName(b, lang), v: L[P][b].v, f: lenF(b), extra: lgName(b, lang) })))}
+        </section>
+      </div>
+      <h3 style={{ margin: '6px 0 10px' }}>{tx(lang, `Views day by day · every channel · ${fName(f, lang)}`, `दिन-ब-दिन व्यूज़ · हर चैनल · ${fName(f, lang)}`)}</h3>
+      <Periods key={'v' + f} M={M} m0="v" />
     </>
   );
 }

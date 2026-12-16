@@ -11,7 +11,7 @@ import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
 import { DrillProvider, useDrill } from './YtDrill.jsx';
-import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab } from './YtSimple.jsx';
+import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab, ViewsNumbers, setPeriodDays } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
    Every number is one channel's own videos. Channels are compared, never added together. */
@@ -40,6 +40,7 @@ const SECTIONS = [
 /** Inside each format tab. */
 const SUBS = [
   ['numbers', 'Numbers', 'आँकड़े'],
+  ['views', 'Views', 'व्यूज़'],
   ['categories', 'Categories', 'कैटेगरी'],
   ['length', 'Video length', 'वीडियो की लंबाई'],
   ['periods', 'Day · Week · Month', 'दिन · हफ़्ता · महीना'],
@@ -122,6 +123,7 @@ export default function YouTube({ meta }) {
   if (d?.empty) return <EmptyYt />;
   if (!range || !d || !M) return <div className="loading">…</div>;
   const months = monthsOf(avail || []);
+  setPeriodDays(M.days.length);
   const model = { channels: d.channels.map(c => c.name), primary: P, groups: {} };
   const tname = Object.fromEntries((d.topic_names || []).map(([k, en]) => [k, en]));
   const flat = () => d.days.filter(r => M.names.includes(r[0])).map(([c, day, f, t, n, v, l, cm, mx]) =>
@@ -810,6 +812,7 @@ function FormatPage({ f, M, d, on, range, sub, setSub, perM, cat0, open }) {
         <div className="fp-subs">{SUBS.map(([id, en, hi]) => <button key={id} aria-pressed={sub === id} onClick={() => setSub(id)}>{lang === 'hi' ? hi : en}</button>)}</div>
       </div>
       {sub === 'numbers' && <FormatNumbers M={M} />}
+      {sub === 'views' && <ViewsNumbers M={M} d={d} />}
       {sub === 'categories' && <CategoryNumbers key={cat0 || 'all'} M={M} d={d} t0={cat0} />}
       {sub === 'length' && <LengthNumbers M={M} d={d} />}
       {sub === 'periods' && <Periods key={perM} M={M} m0={perM} />}
