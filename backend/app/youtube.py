@@ -268,3 +268,35 @@ def top(start: str | None = None, end: str | None = None, channel: str = "", fmt
     rows = db.scalars(q.order_by(YtVideo.views.desc()).limit(max(1, min(limit, 100)))).all()
     return [{"channel": v.channel, "title": v.title, "url": v.url, "day": v.day.isoformat(), "hour": v.hour, "fmt": v.fmt,
              "length_s": v.length_s, "views": v.views, "likes": v.likes, "comments": v.comments, "topic": v.topic} for v in rows]
+
+
+@router.get("/videos")
+def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
+           upload_id: int | None = None, sort: str = "views", offset: int = 0, limit: int = 50, db: Session = Depends(get_db)):
+    """The stored videos the analysis uses, page by page, with filters."""
+    ensure_topics(db)
+    w = []
+    if channel:
+        w.append(YtVideo.channel == channel)
+    if topic:
+        w.append(YtVideo.topic == topic)
+    if fmt in ("short", "video", "live"):
+        w.append(YtVideo.fmt == fmt)
+    if q.strip():
+        w.append(YtVideo.title.ilike(f"%{q.strip()[:100]}%"))
+    if start:
+        w.append(YtVideo.day >= date.fromisoformat(start))
+    if end:
+        w.append(YtVideo.day <= date.fromisoformat(end))
+    if upload_id:
+        w.append(YtVideo.upload_id == upload_id)
+    order = {"views": YtVideo.views.desc(), "newest": YtVideo.published.desc(), "oldest": YtVideo.published.asc(),
+             "likes": YtVideo.likes.desc(), "comments": YtVideo.comments.desc(),
+             "actions": (YtVideo.likes + YtVideo.comments).desc()}.get(sort, YtVideo.views.desc())
+    total = db.scalar(select(func.count()).select_from(YtVideo).where(*w))
+    rows = db.scalars(select(YtVideo).where(*w).order_by(order, YtVideo.id).offset(max(0, offset)).limit(max(1, min(limit, 200))))
+    chans = [c for (c,) in db.execute(select(YtVideo.channel).distinct().order_by(YtVideo.channel))]
+    return {"total": total, "offset": offset, "channels": chans, "topic_names": TOPIC_NAMES, "rows": [
+        {"channel": v.channel, "title": v.title, "url": v.url, "published_utc": v.published.isoformat(), "day": v.day.isoformat(),
+         "hour": v.hour, "minute": (v.published + IST).minute, "fmt": v.fmt, "topic": v.topic, "length_s": v.length_s,
+         "views": v.views, "likes": v.likes, "comments": v.comments, "subscribers": v.subscribers, "upload_id": v.upload_id} for v in rows]}

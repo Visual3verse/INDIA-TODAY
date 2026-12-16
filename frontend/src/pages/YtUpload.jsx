@@ -16,6 +16,7 @@ export default function YtUpload() {
   const [list, setList] = useState(null);
   const [del, setDel] = useState(null);
   const [over, setOver] = useState(false);
+  const [view, setView] = useState('');            // upload id the data viewer is limited to ('' = all)
   const fileRef = useRef();
   const load = () => api('/api/yt/uploads').then(setList).catch(() => setList([]));
   useEffect(() => { load(); }, []);
@@ -106,13 +107,94 @@ export default function YtUpload() {
                   <td><b>{u.filename}</b></td><td>{range(u)}</td><td className="n">{u.channels.length}</td>
                   <td className="n" title={tx(lang, 'Videos later replaced by a newer file are counted there', 'जो वीडियो नई फ़ाइल से बदले गए, वे वहाँ गिने जाते हैं')}>{u.stored.toLocaleString('en-US')}</td>
                   <td className="small">{u.created_at ? dateTime(u.created_at, lang) : ''}</td>
-                  <td><button className="btn small ghost" onClick={() => setDel(u)}>{tx(lang, 'Delete', 'हटाएँ')}</button></td>
+                  <td className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <button className="btn small" onClick={() => { setView(u.id); document.getElementById('data-in-use')?.scrollIntoView({ behavior: 'smooth' }); }}>{tx(lang, 'View data', 'डेटा देखें')}</button>
+                    <button className="btn small ghost" onClick={() => setDel(u)}>{tx(lang, 'Delete', 'हटाएँ')}</button></td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
         )}
       </div>
+
+      {list?.length > 0 && <DataInUse key={view + ':' + (list?.length || 0)} uploads={list} upload0={view} />}
     </>
+  );
+}
+
+const FMTN = { short: ['Short', 'शॉर्ट'], video: ['Long video', 'लंबा वीडियो'], live: ['Live', 'लाइव'] };
+const SORTS = [['views', 'Most views', 'सबसे ज़्यादा व्यूज़'], ['actions', 'Most actions', 'सबसे ज़्यादा एक्शन'], ['likes', 'Most likes', 'सबसे ज़्यादा लाइक'],
+  ['comments', 'Most comments', 'सबसे ज़्यादा कमेंट'], ['newest', 'Newest', 'सबसे नए'], ['oldest', 'Oldest', 'सबसे पुराने']];
+const PAGE = 50;
+const n0 = v => (v ?? 0).toLocaleString('en-US');
+const dur = s => (!s ? '–' : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+const h12 = (h, m) => `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+
+/** Every stored video the analysis uses, with filters: what you see here is exactly what the charts count. */
+function DataInUse({ uploads, upload0 }) {
+  const { lang } = useLang();
+  const [f, setF] = useState({ upload_id: upload0 || '', channel: '', topic: '', fmt: '', q: '', start: '', end: '', sort: 'views' });
+  const [page, setPage] = useState(0);
+  const [res, setRes] = useState(null);
+  const [qText, setQText] = useState('');
+  useEffect(() => { const t = setTimeout(() => { setF(x => ({ ...x, q: qText })); setPage(0); }, 350); return () => clearTimeout(t); }, [qText]);
+  useEffect(() => {
+    const p = new URLSearchParams({ ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== '')), offset: page * PAGE, limit: PAGE });
+    setRes(r => (r ? { ...r, loading: true } : r));
+    api(`/api/yt/videos?${p}`).then(setRes).catch(() => setRes({ total: 0, rows: [], channels: [], topic_names: [] }));
+  }, [f, page]);
+  const set = (k, v) => { setF(x => ({ ...x, [k]: v })); setPage(0); };
+  const tn = Object.fromEntries((res?.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
+  const pages = res ? Math.max(1, Math.ceil(res.total / PAGE)) : 1;
+  return (
+    <div className="card" id="data-in-use" style={{ marginTop: 16 }}>
+      <div className="card-head">
+        <div><h3>{tx(lang, 'Data in use', 'इस्तेमाल हो रहा डेटा')}</h3>
+          <div className="card-sub">{tx(lang, 'Every video the analysis counts, exactly as stored. Date and time are in IST; category is worked out from the title.',
+            'विश्लेषण में गिना गया हर वीडियो, जैसा रखा गया है। तारीख़ और समय IST में; कैटेगरी शीर्षक से तय होती है।')}</div></div>
+        {res && <b>{n0(res.total)} {tx(lang, 'videos', 'वीडियो')}</b>}
+      </div>
+      <div className="dv-filters">
+        <select value={f.upload_id} onChange={e => set('upload_id', e.target.value)}>
+          <option value="">{tx(lang, 'All files', 'सभी फ़ाइलें')}</option>{uploads.map(u => <option key={u.id} value={u.id}>{u.filename}</option>)}</select>
+        <select value={f.channel} onChange={e => set('channel', e.target.value)}>
+          <option value="">{tx(lang, 'All channels', 'सभी चैनल')}</option>{(res?.channels || []).map(c => <option key={c}>{c}</option>)}</select>
+        <select value={f.topic} onChange={e => set('topic', e.target.value)}>
+          <option value="">{tx(lang, 'All categories', 'सभी कैटेगरी')}</option>{(res?.topic_names || []).map(([k, en, hi]) => <option key={k} value={k}>{lang === 'hi' ? hi : en}</option>)}</select>
+        <select value={f.fmt} onChange={e => set('fmt', e.target.value)}>
+          <option value="">{tx(lang, 'All formats', 'सभी फ़ॉर्मेट')}</option>{Object.entries(FMTN).map(([k, [en, hi]]) => <option key={k} value={k}>{lang === 'hi' ? hi : en}</option>)}</select>
+        <label>{tx(lang, 'from', 'से')} <input type="date" value={f.start} onChange={e => set('start', e.target.value)} /></label>
+        <label>{tx(lang, 'to', 'तक')} <input type="date" value={f.end} onChange={e => set('end', e.target.value)} /></label>
+        <input type="search" placeholder={tx(lang, 'Search titles…', 'शीर्षक खोजें…')} value={qText} onChange={e => setQText(e.target.value)} />
+        <select value={f.sort} onChange={e => set('sort', e.target.value)}>{SORTS.map(([k, en, hi]) => <option key={k} value={k}>{lang === 'hi' ? hi : en}</option>)}</select>
+      </div>
+      {!res ? <div className="loading">…</div> : (
+        <>
+          <div className="table-wrap" style={{ maxHeight: 640, opacity: res.loading ? 0.5 : 1 }}>
+            <table className="dv">
+              <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th><th>{tx(lang, 'Title', 'शीर्षक')}</th><th>{tx(lang, 'Published (IST)', 'पोस्ट (IST)')}</th>
+                <th>{tx(lang, 'Category', 'कैटेगरी')}</th><th>{tx(lang, 'Format', 'फ़ॉर्मेट')}</th><th className="n">{tx(lang, 'Length', 'लंबाई')}</th>
+                <th className="n">{tx(lang, 'Views', 'व्यूज़')}</th><th className="n">{tx(lang, 'Likes', 'लाइक')}</th><th className="n">{tx(lang, 'Comments', 'कमेंट')}</th><th className="n">{tx(lang, 'Actions', 'एक्शन')}</th></tr></thead>
+              <tbody>{res.rows.map(v => (
+                <tr key={v.url} className={v.channel === 'Aaj Tak' ? 'ours' : ''}>
+                  <td className="nowrap"><b>{v.channel}</b></td>
+                  <td className="dv-title"><a href={v.url} target="_blank" rel="noopener noreferrer">{v.title}</a></td>
+                  <td className="nowrap">{dayLabel(v.day, lang, { day: 'numeric', month: 'short', year: 'numeric' })}<div className="muted small">{h12(v.hour, v.minute)}</div></td>
+                  <td className="nowrap small">{tn[v.topic] || v.topic}</td>
+                  <td className="nowrap small">{FMTN[v.fmt]?.[lang === 'hi' ? 1 : 0]}</td>
+                  <td className="n">{dur(v.length_s)}</td>
+                  <td className="n"><b>{n0(v.views)}</b></td><td className="n">{n0(v.likes)}</td><td className="n">{n0(v.comments)}</td><td className="n">{n0(v.likes + v.comments)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="row" style={{ marginTop: 10, alignItems: 'center', gap: 8 }}>
+            <button className="btn small" disabled={page === 0} onClick={() => setPage(p => p - 1)}>← {tx(lang, 'Previous', 'पिछला')}</button>
+            <span className="small">{tx(lang, `Page ${page + 1} of ${n0(pages)}`, `पेज ${page + 1} / ${n0(pages)}`)} · {n0(res.total)} {tx(lang, 'videos', 'वीडियो')}</span>
+            <button className="btn small" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>{tx(lang, 'Next', 'अगला')} →</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

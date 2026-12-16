@@ -10,6 +10,7 @@ import { median, ranks } from '../analytics.js';
 import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
+import Dashboard from './YtDashboard.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
    Every number is one channel's own videos. Channels are compared, never added together. */
@@ -24,11 +25,11 @@ export function YtLogo({ size = 22 }) {
   );
 }
 
-const FMT = { short: ['Shorts', 'शॉर्ट्स', '#8A5FA8'], video: ['Videos', 'वीडियो', '#3E6FA8'], live: ['Live', 'लाइव', '#C08A2E'] };
-const FMTS = ['short', 'video', 'live'];
+export const FMT = { short: ['Shorts', 'शॉर्ट्स', '#8A5FA8'], video: ['Long videos', 'लंबे वीडियो', '#3E6FA8'], live: ['Live', 'लाइव', '#C08A2E'] };
+export const FMTS = ['short', 'video', 'live'];
 const RIVAL = '#111111', TYPICAL = '#9CA3AF', RIVAL_BAR = '#52525B';
 const SECTIONS = [
-  ['overview', 'Where we stand', 'हम कहाँ हैं'],
+  ['overview', 'Dashboard', 'डैशबोर्ड'],
   ['periods', 'Day · Week · Month', 'दिन · हफ़्ता · महीना'],
   ['categories', 'Categories', 'कैटेगरी'],
   ['formats', 'Shorts · Videos · Live', 'शॉर्ट्स · वीडियो · लाइव'],
@@ -42,10 +43,10 @@ const daysBetween = (a, b) => { const out = []; for (let d = a; d <= b; d = addD
 const loc = lang => (lang === 'hi' ? 'hi-IN' : 'en-GB');
 export const dayLabel = (iso, lang, o = { day: 'numeric', month: 'short' }) => new Date(iso + 'T00:00:00Z').toLocaleDateString(loc(lang), { ...o, timeZone: 'UTC' });
 const wdLabel = (i, lang) => dayLabel(addDays('2026-11-02', i), lang, { weekday: 'short' });     // 2 Nov 2026 is a Monday
-const hourLabel = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+export const hourLabel = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 const monthName = (ym, lang) => new Date(ym + '-01T00:00:00Z').toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const num = v => (v === null || v === undefined ? '–' : compact(v));
-const div = (a, b) => (b ? a / b : null);
+export const num = v => (v === null || v === undefined ? '–' : compact(v));
+export const div = (a, b) => (b ? a / b : null);
 
 /** Our channel is always Aaj Tak (Hindi). */
 export const OURS = 'Aaj Tak';
@@ -68,7 +69,8 @@ export default function YouTube({ meta }) {
   const [on, setOn] = useState(null);
   const [sec, setSec] = useState('overview');
   const [perM, setPerM] = useState('v');         // measure the Day · Week · Month tab opens with
-  const open = (tab, m) => { if (m) setPerM(m); setSec(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const [cat0, setCat0] = useState(null);       // category the Categories tab opens with
+  const open = (tab, m, cat) => { if (m) setPerM(m); setCat0(cat || null); setSec(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   useEffect(() => {        // first load: find the data, open the newest full month
     api('/api/yt/data').then(x => {
@@ -136,10 +138,10 @@ export default function YouTube({ meta }) {
       <div className="sectabs" role="tablist">
         {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} onClick={() => setSec(id)}>{lang === 'hi' ? hi : en}</button>)}
       </div>
-      {sec === 'overview' && <Overview M={M} open={open} />}
+      {sec === 'overview' && <Dashboard M={M} d={d} open={open} />}
       {sec === 'periods' && <Periods key={perM} M={M} m0={perM} />}
-      {sec === 'categories' && <Categories M={M} d={d} on={on} range={range} />}
-      {sec === 'formats' && <Formats M={M} />}
+      {sec === 'categories' && <Categories key={cat0 || 'all'} M={M} d={d} on={on} range={range} t0={cat0} />}
+      {sec === 'formats' && <><Formats M={M} /><PerVideo M={M} /></>}
       {sec === 'length' && <Lengths M={M} d={d} />}
       {sec === 'time' && <BestTime M={M} />}
       {sec === 'top' && <TopVideos M={M} range={range} />}
@@ -174,7 +176,7 @@ export function build(d, P, on, topic = '') {
 }
 
 /** Measures for the overview: each is one channel's own number. */
-const act = o => o.l + o.c;
+export const act = o => o.l + o.c;
 const MEASURES = [
   { id: 'subs', en: 'Subscribers', hi: 'सब्सक्राइबर', help: ['Latest count in the file', 'फ़ाइल में सबसे नई गिनती'], get: (M, n) => M.info[n].subscribers ?? null },
   { id: 'videos', en: 'Videos posted', hi: 'पोस्ट किए वीडियो', help: ['All formats', 'सभी फ़ॉर्मेट'], get: (M, n) => M.tot[n].n },
@@ -226,65 +228,15 @@ const TierLegend = () => {
 
 /* ---------------- 1. where we stand ---------------- */
 
-const OPEN = { videos: 'n', views: 'v', avg: 'pv', median: 'pv', actions: 'a', apv: 'apv', apk: 'apv', likes: 'l', comments: 'c', lpv: 'l', cpv: 'c', hits: 'mx', subs: 'v' };
-function Overview({ M, open }) {
-  const { lang } = useLang();
-  const ref = useRef(null);
-  const cells = MEASURES.map(m => cellOf(M, m)).filter(c => c.r);
-  const first = cells.filter(c => c.r.rank === 1).length, top3 = cells.filter(c => c.r.rank <= 3).length;
-  const dayRank = M.days.map(day => ranks(M.names, n => M.byDay[n][day]?.v ?? null).map[M.P]);
-  const dayWins = dayRank.filter(r => r === 1).length, dayTop3 = dayRank.filter(r => r && r <= 3).length;
-  const daysWithData = M.days.filter(day => M.names.some(n => M.byDay[n][day])).length;
-  const notes = [];
-  const sorted = [...cells].sort((a, b) => a.r.rank / a.of - b.r.rank / b.of);
-  const best = sorted[0], worst = sorted.at(-1);
-  if (best) notes.push(['good', tx(lang, `Strongest: ${best.m.en.toLowerCase()}. We are #${best.r.rank} of ${best.of}; ${gapNote(best, lang)}.`,
-    `सबसे मज़बूत: ${best.m.hi}। ${best.of} में हम #${best.r.rank}; ${gapNote(best, lang)}।`)]);
-  if (worst && worst !== best && worst.r.rank > 1) notes.push(['bad', tx(lang, `Weakest: ${worst.m.en.toLowerCase()}. We are #${worst.r.rank} of ${worst.of}; ${gapNote(worst, lang)}.`,
-    `सबसे कमज़ोर: ${worst.m.hi}। ${worst.of} में हम #${worst.r.rank}; ${gapNote(worst, lang)}।`)]);
-  const shortShare = n => div(M.totF[n].short.n * 100, M.tot[n].n);
-  const ourS = shortShare(M.P), mktS = median(M.rivals.map(shortShare));
-  if (ourS !== null && mktS !== null) notes.push(['', tx(lang, `Shorts are ${Math.round(ourS)}% of our videos; the typical rival is at ${Math.round(mktS)}%.`,
-    `हमारे ${Math.round(ourS)}% वीडियो शॉर्ट्स हैं; आम प्रतिस्पर्धी के ${Math.round(mktS)}%।`)]);
-  const perVid = n => div(M.tot[n].v, M.tot[n].n);
-  const ourPV = perVid(M.P), mktPV = median(M.rivals.map(perVid));
-  if (ourPV && mktPV) {
-    const g = apart(Math.max(ourPV, mktPV), Math.min(ourPV, mktPV));
-    notes.push([ourPV >= mktPV ? 'good' : 'bad', ourPV >= mktPV
-      ? tx(lang, `An average video of ours gets ${num(ourPV)} views: ${g.big ? g.t + ' the typical rival' : g.t + ' more than the typical rival'} (${num(mktPV)}).`, `हमारे औसत वीडियो को ${num(ourPV)} व्यूज़: आम प्रतिस्पर्धी (${num(mktPV)}) से ${g.t} ज़्यादा।`)
-      : tx(lang, `An average video of ours gets ${num(ourPV)} views; the typical rival gets ${num(mktPV)} (${g.big ? g.t + ' ours' : g.t + ' more'}).`, `हमारे औसत वीडियो को ${num(ourPV)} व्यूज़; आम प्रतिस्पर्धी को ${num(mktPV)} (${g.big ? 'हमारा ' + g.t : g.t + ' ज़्यादा'})।`)]);
-  }
-  return (
-    <>
-      <div className="card" ref={ref}>
-        <div className="card-head">
-          <div><h3>{tx(lang, `Where ${M.P} stands on YouTube`, `यूट्यूब पर ${M.P} कहाँ है`)}</h3>
-            <div className="card-sub">{tx(lang, `Our rank among ${M.names.length} channels, ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}.`, `${M.names.length} चैनलों में हमारी रैंक, ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}।`)}</div></div>
-          <button className="btn small ghost no-export" onClick={() => savePng(ref.current, 'youtube where we stand')}>⤓ PNG</button>
-        </div>
-        <div className="kpis">
-          <div><b>{first}<small> / {cells.length}</small></b><span>{tx(lang, 'measures where we are #1', 'पैमानों पर हम #1')}</span></div>
-          <div><b>{top3}<small> / {cells.length}</small></b><span>{tx(lang, 'in the top 3', 'टॉप 3 में')}</span></div>
-          <div title={tx(lang, 'Days when our videos got more views than every other channel. See the Day · Week · Month tab.', 'जिन दिनों हमारे वीडियो को बाकी सभी चैनलों से ज़्यादा व्यूज़ मिले। दिन · हफ़्ता · महीना टैब देखें।')}>
-            <b>{dayWins}<small> / {daysWithData}</small></b>
-            <span>{tx(lang, 'days we were #1 on views', 'दिन हम व्यूज़ में #1 रहे')}</span>
-            <span className="muted small" style={{ fontWeight: 600 }}>{tx(lang, `top 3 on ${dayTop3} day${dayTop3 === 1 ? '' : 's'}`, `${dayTop3} दिन टॉप 3 में`)}</span></div>
-          <div><b>{num(M.tot[M.P].n)}</b><span>{tx(lang, 'videos we posted', 'हमारे पोस्ट किए वीडियो')}</span></div>
-        </div>
-        <ul className="takeaways">{notes.map(([t, n], i) => <li key={i} className={t}>{n}</li>)}</ul>
-        <div className="yt-stand">{cells.map(c => <StandCard key={c.m.id} c={c} onClick={() => open('periods', OPEN[c.m.id])} />)}</div>
-        <div className="muted small" style={{ marginTop: 6 }}>{tx(lang, 'Click any box to see it day, week and month wise against every channel.', 'हर चैनल के मुक़ाबले दिन, हफ़्ते और महीने के हिसाब से देखने के लिए किसी भी बॉक्स पर क्लिक करें।')}
-          {' '}<button className="link" onClick={() => open('categories')}>{tx(lang, 'Or open the categories →', 'या कैटेगरी खोलें →')}</button></div>
-        <TierLegend />
-      </div>
-      <PerVideo M={M} />
-      <div className="grid g2" style={{ marginTop: 16 }}>
-        <League title={tx(lang, 'Video views', 'वीडियो व्यूज़')} rows={cellOf(M, MID('views')).b} tint={RIVAL_BAR} fmt={num} showChange={false} />
-        <League title={tx(lang, 'Middle video’s views (median)', 'बीच वाले वीडियो के व्यूज़ (मीडियन)')} sub={tx(lang, 'Line up a channel’s videos from most to least viewed and take the one in the middle. One viral video does not change it.', 'चैनल के वीडियो को सबसे ज़्यादा से सबसे कम व्यूज़ तक लगाएँ और बीच वाला लें। एक वायरल वीडियो से यह नहीं बदलता।')}
-          rows={cellOf(M, MID('median')).b} tint={RIVAL_BAR} fmt={num} showChange={false} />
-      </div>
-    </>
-  );
+const cnt = v => (v === null || v === undefined ? '–' : v.toLocaleString('en-US'));
+
+/** Category totals per channel from the server summary. */
+export function catTotals(d, names) {
+  const keys = (d.topic_names || []).map(x => x[0]);
+  const c = {};
+  keys.forEach(k => { c[k] = Object.fromEntries(names.map(n => [n, { n: 0, v: 0, l: 0, c: 0, med: null, mx: 0 }])); });
+  (d.topics || []).forEach(([ch, k, n, v, l, cm, med, mx]) => { if (c[k]?.[ch]) c[k][ch] = { n, v, l, c: cm, med, mx }; });
+  return c;
 }
 
 function MeasurePick({ list, value, onChange }) {
@@ -775,10 +727,10 @@ const CAT_M = [
   ['mx', 'Top video views', 'टॉप वीडियो के व्यूज़', o => o.mx || null],
 ];
 
-function Categories({ M, d, on, range }) {
+function Categories({ M, d, on, range, t0 = null }) {
   const { lang } = useLang();
   const ref = useRef(null);
-  const [t, setT0] = useState(null);
+  const [t, setT0] = useState(t0);
   const setT = k => { setT0(k); window.scrollTo({ top: 0 }); };
   const [mk, setMk] = useState('v');
   const P = M.P;
