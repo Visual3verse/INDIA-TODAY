@@ -10,7 +10,7 @@ import { median, ranks } from '../analytics.js';
 import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
-import SimpleDashboard, { CategoryNumbers, FormatNumbers } from './YtSimple.jsx';
+import SimpleDashboard, { CategoryNumbers, FormatNumbers, LengthNumbers, LengthTab } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
    Every number is one channel's own videos. Channels are compared, never added together. */
@@ -33,11 +33,13 @@ const SECTIONS = [
   ['short', 'Shorts', 'शॉर्ट्स'],
   ['video', 'Long videos', 'लंबे वीडियो'],
   ['live', 'Live', 'लाइव'],
+  ['length', 'Video length', 'वीडियो की लंबाई'],
 ];
 /** Inside each format tab. */
 const SUBS = [
   ['numbers', 'Numbers', 'आँकड़े'],
   ['categories', 'Categories', 'कैटेगरी'],
+  ['length', 'Video length', 'वीडियो की लंबाई'],
   ['periods', 'Day · Week · Month', 'दिन · हफ़्ता · महीना'],
   ['deep', 'Deep analysis', 'गहरा विश्लेषण'],
   ['top', 'Top videos', 'टॉप वीडियो'],
@@ -158,10 +160,11 @@ export default function YouTube({ meta }) {
 
       <div className="sectabs" role="tablist">
         {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} className={'tab-' + id} onClick={() => open(id)}>
-          {id !== 'overview' && <i className="tab-dot" style={{ background: FMT[id][2] }} />}{lang === 'hi' ? hi : en}</button>)}
+          {FMT[id] && <i className="tab-dot" style={{ background: FMT[id][2] }} />}{lang === 'hi' ? hi : en}</button>)}
       </div>
       {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} />}
-      {sec !== 'overview' && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
+      {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
+      {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </>
   );
 }
@@ -798,6 +801,7 @@ function FormatPage({ f, M, d, on, range, sub, setSub, perM, cat0, open }) {
       </div>
       {sub === 'numbers' && <FormatNumbers M={M} />}
       {sub === 'categories' && <CategoryNumbers key={cat0 || 'all'} M={M} d={d} t0={cat0} />}
+      {sub === 'length' && <LengthNumbers M={M} d={d} />}
       {sub === 'periods' && <Periods key={perM} M={M} m0={perM} />}
       {sub === 'deep' && <DeepAnalysis M={M} range={range} />}
       {sub === 'top' && <TopVideos M={M} range={range} />}

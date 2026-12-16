@@ -84,6 +84,20 @@ def length_bucket(seconds: int) -> str:
     return "60+"
 
 
+# Finer length groups for the Video length view: seconds first, then minutes. "0" = no length in the file.
+FINE = [("0", 0), ("0-5s", 5), ("5-10s", 10), ("10-15s", 15), ("15-30s", 30), ("30-45s", 45), ("45-60s", 60),
+        ("1-2m", 120), ("2-3m", 180), ("3-5m", 300), ("5-10m", 600), ("10-20m", 1200), ("20-30m", 1800), ("30-60m", 3600), ("60m+", None)]
+
+
+def fine_bucket(seconds: int) -> str:
+    if not seconds or seconds <= 0:
+        return "0"
+    for name, upto in FINE[1:]:
+        if upto is None or seconds <= upto:
+            return name
+    return "60m+"
+
+
 def read_file(fileobj) -> tuple[list[dict], list[str]]:
     """All videos of every channel sheet; sheets without the needed columns are skipped (listed)."""
     try:
@@ -231,11 +245,14 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
     views = defaultdict(list)
     dur = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, length bucket, format) -> videos, views, likes, comments, [views]
     top = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, topic, format) -> the same
+    fine = defaultdict(lambda: [0, 0, 0, 0])               # (channel, fine length group, format) -> videos, views, likes, comments
     for c, f, v, ln, lk, cm, tp in db.execute(select(YtVideo.channel, YtVideo.fmt, YtVideo.views, YtVideo.length_s,
                                                      YtVideo.likes, YtVideo.comments, YtVideo.topic).where(inr)):
         views[(c, f)].append(v)
         for o in (dur[(c, length_bucket(ln), f)], top[(c, tp or "other", f)]):
             o[0] += 1; o[1] += v; o[2] += lk; o[3] += cm; o[4].append(v)
+        o = fine[(c, fine_bucket(ln), f)]
+        o[0] += 1; o[1] += v; o[2] += lk; o[3] += cm
     for (c, f), vs in views.items():
         chan[c]["median"][f] = statistics.median(vs)
         chan[c]["hits_100k"][f] = sum(1 for x in vs if x >= 100_000)
@@ -245,7 +262,9 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
     out = {"empty": False, "start": s.isoformat(), "end": e.isoformat(), "days_available": [d.isoformat() for d in days_all],
            "channels": sorted(chan.values(), key=lambda x: x["name"]), "days": days, "hours": hours,
            "durations": durations, "buckets": [b for b, _ in BUCKETS],
-           "topics": topics, "topic_names": TOPIC_NAMES}
+           "topics": topics, "topic_names": TOPIC_NAMES,
+           "lengths": [[c, b, f, n, v, lk, cm] for (c, b, f), (n, v, lk, cm) in sorted(fine.items())],
+           "length_groups": [b for b, _ in FINE]}
     for k in [k for k in _cache if k[0] == "data"]:
         _cache.pop(k)
     _cache[key] = out

@@ -50,6 +50,13 @@ def test_topics():
     assert topic_of("asdf qwer") == "other"
 
 
+def test_fine_lengths():
+    from app.youtube import fine_bucket
+    assert [fine_bucket(x) for x in (0, 1, 5, 6, 10, 15, 16, 30, 45, 60, 61, 120, 180, 300, 600, 1200, 1800, 3600, 3601)] == [
+        "0", "0-5s", "0-5s", "5-10s", "5-10s", "10-15s", "15-30s", "15-30s", "30-45s", "45-60s", "1-2m", "1-2m", "2-3m",
+        "3-5m", "5-10m", "10-20m", "20-30m", "30-60m", "60m+"]
+
+
 def test_rules():
     from app.youtube import length_bucket
     assert [length_bucket(x) for x in (0, 1, 300, 301, 600, 1200, 3600, 3601)] == ["0", "0-5", "0-5", "5-10", "5-10", "10-20", "20-60", "60+"]
@@ -101,6 +108,12 @@ def test_upload_and_analysis(client):
     dur = {(c, b, f): (n, v) for c, b, f, n, v, *_ in d["durations"]}
     assert dur[("Aaj Tak", "0", "live")] == (1, 1000) and dur[("Aaj Tak", "0-5", "short")] == (1, 300) and dur[("Aaj Tak", "5-10", "video")] == (1, 500)
     assert dur[("ABP News", "0-5", "video")] == (1, 2000) and dur[("ABP News", "0-5", "short")] == (1, 100)
+    ln = {(c, b, f): (n, v, l, cm) for c, b, f, n, v, l, cm in d["lengths"]}
+    assert ln[("Aaj Tak", "0", "live")] == (1, 1000, 10, 0)              # no length
+    assert ln[("Aaj Tak", "30-45s", "short")] == (1, 300, 5, 1)           # 40 s
+    assert ln[("Aaj Tak", "5-10m", "video")][0] == 1                     # 400 s
+    assert ln[("ABP News", "3-5m", "video")][0] == 1 and ln[("ABP News", "15-30s", "short")][0] == 1   # 300 s, 30 s
+    assert d["length_groups"][:3] == ["0", "0-5s", "5-10s"] and d["length_groups"][-1] == "60m+"
 
     ins = client.get("/api/yt/insights?fmt=short").json()
     assert ins["base"]["Aaj Tak"]["n"] == 1 and ins["base"]["ABP News"]["avg"] == 100 and ins["base"]["Aaj Tak"]["avg"] == 300

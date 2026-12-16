@@ -697,3 +697,11 @@ html[lang=hi] .banner-eyebrow { text-transform: none; letter-spacing: 0; }
 @media (max-width: 640px) { .sx-big b { font-size: 24px; } .sx-cat { grid-template-columns: 1fr 1fr; } .sx-cat-n { grid-column: 1 / -1; } }
 .sx-cat-n { text-align: left; }
 .sx-subs { flex-wrap: wrap; } .sx-subs b { font-size: 34px; line-height: 1.1; }
+.sx-big { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sx-big > div.per { background: #F4F6FB; }
+.sx-big.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sx-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sx-cat { grid-template-columns: minmax(160px, 1.2fr) repeat(5, minmax(0, 1fr)); }
+.sx-len .sx-cat { grid-template-columns: minmax(200px, 1.3fr) 90px repeat(5, minmax(0, 1fr)); }
+.sx-ct th, .sx-ct td { padding: 5px 4px; }
+@media (max-width: 1100px) { .sx-big { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sx-cat, .sx-len .sx-cat { grid-template-columns: 1fr 1fr; } .sx-cat-n { grid-column: 1 / -1; } }
