@@ -88,19 +88,27 @@ def test_upload_and_analysis(client):
     days = {(c, day, f): (n, v) for c, day, f, t, n, v, l, cm, mx in d["days"]}
     assert days[("Aaj Tak", "2026-11-01", "live")] == (1, 1000)          # 23:02 IST, still 1 Nov
     assert days[("Aaj Tak", "2026-11-02", "short")] == (1, 300)          # 01:30 IST moves to 2 Nov
-    hours = {(c, w, h): n for c, w, h, n, v, a in d["hours"]}
-    assert hours[("Aaj Tak", 0, 1)] == 1                                 # 2 Nov 2026 is a Monday, 1 AM
+    hours = {(c, f, w, h): n for c, f, w, h, n, v, a in d["hours"]}
+    assert hours[("Aaj Tak", "short", 0, 1)] == 1                        # 2 Nov 2026 is a Monday, 1 AM
     ch = {c["name"]: c for c in d["channels"]}
-    assert ch["Aaj Tak"]["subscribers"] == 75700000 and ch["Aaj Tak"]["median"]["all"] == 500
-    assert ch["ABP News"]["hits_100k"] == 0
-    tp = {(c, t): (n, v, mx) for c, t, n, v, lk, cm, med, mx in d["topics"]}
-    assert tp[("Aaj Tak", "bulletin")] == (1, 1000, 1000)                # "LIVE TV"
-    assert ("Aaj Tak", "other") in tp and d["topic_names"][0][0] == "bulletin"
+    assert ch["Aaj Tak"]["subscribers"] == 75700000 and ch["Aaj Tak"]["median"] == {"live": 1000, "short": 300, "video": 500}
+    assert ch["ABP News"]["hits_100k"] == {"video": 0, "short": 0}
+    tp = {(c, t, f): (n, v, mx) for c, t, f, n, v, lk, cm, med, mx in d["topics"]}
+    assert tp[("Aaj Tak", "bulletin", "live")] == (1, 1000, 1000)        # "LIVE TV"
+    assert ("Aaj Tak", "other", "video") in tp and d["topic_names"][0][0] == "bulletin"
     assert all(len(r) == 9 for r in d["days"])                          # … videos, views, likes, comments, top video views
     assert d["buckets"] == ["0", "0-5", "5-10", "10-20", "20-60", "60+"]
-    dur = {(c, b): (n, v) for c, b, n, v, *_ in d["durations"]}
-    assert dur[("Aaj Tak", "0")] == (1, 1000) and dur[("Aaj Tak", "0-5")] == (1, 300) and dur[("Aaj Tak", "5-10")] == (1, 500)
-    assert dur[("ABP News", "0-5")] == (2, 2100)
+    dur = {(c, b, f): (n, v) for c, b, f, n, v, *_ in d["durations"]}
+    assert dur[("Aaj Tak", "0", "live")] == (1, 1000) and dur[("Aaj Tak", "0-5", "short")] == (1, 300) and dur[("Aaj Tak", "5-10", "video")] == (1, 500)
+    assert dur[("ABP News", "0-5", "video")] == (1, 2000) and dur[("ABP News", "0-5", "short")] == (1, 100)
+
+    ins = client.get("/api/yt/insights?fmt=short").json()
+    assert ins["base"]["Aaj Tak"]["n"] == 1 and ins["base"]["ABP News"]["med"] == 100
+    seg = ins["segments"]
+    assert seg["hour|12–6 AM"]["Aaj Tak"]["n"] == 1 and seg["weekday|Mon"]["Aaj Tak"]["share"] == 100
+    assert "title|script_english" in seg
+    assert ins["most_engaging"][0]["url"] == "https://y/a2"
+    assert client.get("/api/yt/insights?fmt=all").status_code == 400
 
     part = client.get("/api/yt/data?start=2026-11-02&end=2026-11-02").json()
     assert {(c, f) for c, day, f, t, *_ in part["days"]} == {("Aaj Tak", "short"), ("ABP News", "short")}

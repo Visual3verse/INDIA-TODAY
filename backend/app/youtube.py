@@ -203,12 +203,12 @@ def span(db: Session, start: str | None, end: str | None) -> tuple[date, date] |
 
 @router.get("/data")
 def data(start: str | None = None, end: str | None = None, db: Session = Depends(get_db)):
-    """Per channel: totals of its own videos; and per channel × day × format, × weekday × hour."""
+    """Summaries per channel, always split by format (short / video / live); only subscribers are per channel."""
     ensure_topics(db)
     rng = span(db, start, end)
     if not rng:
         return {"empty": True}
-    key = (rng, db.scalar(select(func.count()).select_from(YtUpload)), db.scalar(select(func.max(YtUpload.id))))
+    key = ("data", rng, db.scalar(select(func.count()).select_from(YtUpload)), db.scalar(select(func.max(YtUpload.id))))
     if key in _cache:
         return _cache[key]
     s, e = rng
@@ -219,34 +219,133 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
         select(YtVideo.channel, YtVideo.day, YtVideo.fmt, YtVideo.topic, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
                func.sum(YtVideo.comments), func.max(YtVideo.views)).where(inr)
         .group_by(YtVideo.channel, YtVideo.day, YtVideo.fmt, YtVideo.topic))]
-    hours = [[c, w, h, n, int(v or 0), int(a or 0)] for c, w, h, n, v, a in db.execute(
-        select(YtVideo.channel, YtVideo.weekday, YtVideo.hour, func.count(), func.sum(YtVideo.views),
+    # channel × format × weekday × hour (IST): videos, views, actions
+    hours = [[c, f, w, h, n, int(v or 0), int(a or 0)] for c, f, w, h, n, v, a in db.execute(
+        select(YtVideo.channel, YtVideo.fmt, YtVideo.weekday, YtVideo.hour, func.count(), func.sum(YtVideo.views),
                func.sum(YtVideo.likes + YtVideo.comments))
-        .where(inr).group_by(YtVideo.channel, YtVideo.weekday, YtVideo.hour))]
+        .where(inr).group_by(YtVideo.channel, YtVideo.fmt, YtVideo.weekday, YtVideo.hour))]
     chan = {}
-    for c, smin, smax, h100, h1m in db.execute(
-            select(YtVideo.channel, func.min(YtVideo.subscribers), func.max(YtVideo.subscribers),
-                   func.sum(case((YtVideo.views >= 100_000, 1), else_=0)), func.sum(case((YtVideo.views >= 1_000_000, 1), else_=0)))
-            .where(inr).group_by(YtVideo.channel)):
-        chan[c] = {"name": c, "subscribers": smax, "subscribers_start": smin, "hits_100k": int(h100 or 0), "hits_1m": int(h1m or 0)}
+    for c, smin, smax in db.execute(select(YtVideo.channel, func.min(YtVideo.subscribers), func.max(YtVideo.subscribers))
+                                    .where(inr).group_by(YtVideo.channel)):
+        chan[c] = {"name": c, "subscribers": smax, "subscribers_start": smin, "median": {}, "hits_100k": {}, "hits_1m": {}}
     views = defaultdict(list)
-    dur = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, length bucket) -> videos, views, likes, comments, [views]
-    top = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, topic) -> the same
+    dur = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, length bucket, format) -> videos, views, likes, comments, [views]
+    top = defaultdict(lambda: [0, 0, 0, 0, []])            # (channel, topic, format) -> the same
     for c, f, v, ln, lk, cm, tp in db.execute(select(YtVideo.channel, YtVideo.fmt, YtVideo.views, YtVideo.length_s,
                                                      YtVideo.likes, YtVideo.comments, YtVideo.topic).where(inr)):
         views[(c, f)].append(v)
-        views[(c, "all")].append(v)
-        for o in (dur[(c, length_bucket(ln))], top[(c, tp or "other")]):
+        for o in (dur[(c, length_bucket(ln), f)], top[(c, tp or "other", f)]):
             o[0] += 1; o[1] += v; o[2] += lk; o[3] += cm; o[4].append(v)
     for (c, f), vs in views.items():
-        chan[c].setdefault("median", {})[f] = statistics.median(vs)
-    durations = [[c, b, n, v, lk, cm, statistics.median(vs)] for (c, b), (n, v, lk, cm, vs) in sorted(dur.items())]
-    topics = [[c, t, n, v, lk, cm, statistics.median(vs), max(vs)] for (c, t), (n, v, lk, cm, vs) in sorted(top.items())]
+        chan[c]["median"][f] = statistics.median(vs)
+        chan[c]["hits_100k"][f] = sum(1 for x in vs if x >= 100_000)
+        chan[c]["hits_1m"][f] = sum(1 for x in vs if x >= 1_000_000)
+    durations = [[c, b, f, n, v, lk, cm, statistics.median(vs)] for (c, b, f), (n, v, lk, cm, vs) in sorted(dur.items())]
+    topics = [[c, t, f, n, v, lk, cm, statistics.median(vs), max(vs)] for (c, t, f), (n, v, lk, cm, vs) in sorted(top.items())]
     out = {"empty": False, "start": s.isoformat(), "end": e.isoformat(), "days_available": [d.isoformat() for d in days_all],
            "channels": sorted(chan.values(), key=lambda x: x["name"]), "days": days, "hours": hours,
            "durations": durations, "buckets": [b for b, _ in BUCKETS],
            "topics": topics, "topic_names": TOPIC_NAMES}
-    _cache.clear()
+    for k in [k for k in _cache if k[0] == "data"]:
+        _cache.pop(k)
+    _cache[key] = out
+    return out
+
+
+# ---------- deep analysis: what lifted our videos, what we missed, where we lag ----------
+
+HOUR_BLOCKS = [(0, 6, "12–6 AM"), (6, 9, "6–9 AM"), (9, 12, "9 AM–12 PM"), (12, 15, "12–3 PM"), (15, 18, "3–6 PM"), (18, 21, "6–9 PM"), (21, 24, "9 PM–12 AM")]
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+_DEV = re.compile(r"[\u0900-\u097F]")
+_LAT = re.compile(r"[A-Za-z]")
+_NUM = re.compile(r"\d")
+
+
+def title_traits(t: str) -> list[str]:
+    """Simple, checkable features of a title."""
+    t = t or ""
+    low = t.lower()
+    dev, lat = len(_DEV.findall(t)), len(_LAT.findall(t))
+    out = ["script_hindi" if dev > lat else "script_english"]
+    if "?" in t:
+        out.append("question")
+    if "!" in t:
+        out.append("exclaim")
+    if t.count("#") >= 3:
+        out.append("hashtags3")
+    elif "#" not in t:
+        out.append("no_hashtag")
+    if "live" in low or "लाइव" in t:
+        out.append("says_live")
+    if any(w in low for w in ("breaking", "big news", "बड़ी खबर", "ब्रेकिंग")):
+        out.append("breaking")
+    if any(w in low for w in ("exclusive", "एक्सक्लूसिव")):
+        out.append("exclusive")
+    if "|" in t:
+        out.append("pipes")
+    if _NUM.search(t):
+        out.append("number")
+    out.append("long_title" if len(t) > 80 else "short_title")
+    return out
+
+
+def _seg_keys(row) -> list[tuple[str, str]]:
+    topic, ln, hour, wd, title = row
+    hb = next(lbl for a, b, lbl in HOUR_BLOCKS if a <= hour < b)
+    return ([("topic", topic or "other"), ("length", length_bucket(ln)), ("hour", hb), ("weekday", WEEKDAYS[wd])]
+            + [("title", t) for t in title_traits(title)])
+
+
+@router.get("/insights")
+def insights(fmt: str, start: str | None = None, end: str | None = None, channel: str = "Aaj Tak", db: Session = Depends(get_db)):
+    """For one format: our videos and every competitor's, grouped by category, length, posting hour (IST), weekday
+    and title style. Per group: videos, share of the channel's videos, middle views, actions per video,
+    actions per 1,000 views. The page turns these into 'what worked', 'what we missed' and 'where we lag'."""
+    if fmt not in ("short", "video", "live"):
+        raise HTTPException(400, "fmt must be short, video or live")
+    ensure_topics(db)
+    rng = span(db, start, end)
+    if not rng:
+        return {"empty": True}
+    key = ("ins", fmt, rng, channel, db.scalar(select(func.max(YtUpload.id))), db.scalar(select(func.count()).select_from(YtVideo)))
+    if key in _cache:
+        return _cache[key]
+    s, e = rng
+    seg = defaultdict(lambda: [0, [], 0])                 # (channel, dim, key) -> videos, [views], actions
+    base = defaultdict(lambda: [0, [], 0])                # channel -> the same, all videos of the format
+    ours = []
+    for c, topic, ln, hour, wd, title, v, lk, cm, url, day in db.execute(
+            select(YtVideo.channel, YtVideo.topic, YtVideo.length_s, YtVideo.hour, YtVideo.weekday, YtVideo.title,
+                   YtVideo.views, YtVideo.likes, YtVideo.comments, YtVideo.url, YtVideo.day)
+            .where(YtVideo.day >= s, YtVideo.day <= e, YtVideo.fmt == fmt)):
+        a = lk + cm
+        b = base[c]; b[0] += 1; b[1].append(v); b[2] += a
+        for dim, k in _seg_keys((topic, ln, hour, wd, title)):
+            o = seg[(c, dim, k)]; o[0] += 1; o[1].append(v); o[2] += a
+        if c == channel:
+            ours.append((v, a, title, url, day.isoformat(), hour, topic or "other", ln))
+
+    def stats(o, total_n):
+        n, vs, a = o
+        tv = sum(vs)
+        return {"n": n, "share": round(n / total_n * 100, 1) if total_n else None, "med": statistics.median(vs) if vs else None,
+                "apv": round(a / n, 1) if n else None, "apk": round(a / tv * 1000, 2) if tv else None}
+
+    channels = sorted(base)
+    out_base = {c: stats(base[c], base[c][0]) for c in channels}
+    segs = defaultdict(dict)
+    for (c, dim, k), o in seg.items():
+        segs[f"{dim}|{k}"][c] = stats(o, base[c][0])
+    # our most and least engaging videos (actions per 1,000 views), among videos with at least our middle views
+    floor = out_base.get(channel, {}).get("med") or 0
+    pool = [x for x in ours if x[0] >= max(floor, 1)]
+    rate = lambda x: x[1] / x[0] * 1000 if x[0] else 0
+    vid = lambda x: {"views": x[0], "actions": x[1], "apk": round(rate(x), 2), "title": x[2], "url": x[3], "day": x[4], "hour": x[5], "topic": x[6], "length_s": x[7]}
+    out = {"empty": False, "fmt": fmt, "channel": channel, "start": s.isoformat(), "end": e.isoformat(), "channels": channels,
+           "base": out_base, "segments": segs, "topic_names": TOPIC_NAMES, "hour_blocks": [h for _, _, h in HOUR_BLOCKS],
+           "weekdays": WEEKDAYS, "buckets": [b for b, _ in BUCKETS],
+           "most_engaging": [vid(x) for x in sorted(pool, key=rate, reverse=True)[:8]],
+           "least_engaging": [vid(x) for x in sorted(pool, key=rate)[:5]]}
     _cache[key] = out
     return out
 

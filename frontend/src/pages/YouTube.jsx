@@ -10,7 +10,7 @@ import { median, ranks } from '../analytics.js';
 import { RED } from '../labels.js';
 import { AX, Rivals, Tip } from './Social.jsx';
 import { League, apart, board, gapNote, tierOf } from './Scoreboard.jsx';
-import Dashboard from './YtDashboard.jsx';
+import Dashboard, { HeadToHead } from './YtDashboard.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
    Every number is one channel's own videos. Channels are compared, never added together. */
@@ -30,12 +30,20 @@ export const FMTS = ['short', 'video', 'live'];
 const RIVAL = '#111111', TYPICAL = '#9CA3AF', RIVAL_BAR = '#52525B';
 const SECTIONS = [
   ['overview', 'Dashboard', 'डैशबोर्ड'],
+  ['short', 'Shorts', 'शॉर्ट्स'],
+  ['video', 'Long videos', 'लंबे वीडियो'],
+  ['live', 'Live', 'लाइव'],
+];
+/** Inside each format tab. */
+const SUBS = [
+  ['overview', 'Where we stand', 'हम कहाँ हैं'],
+  ['deep', 'Deep analysis', 'गहरा विश्लेषण'],
   ['periods', 'Day · Week · Month', 'दिन · हफ़्ता · महीना'],
   ['categories', 'Categories', 'कैटेगरी'],
-  ['formats', 'Shorts · Videos · Live', 'शॉर्ट्स · वीडियो · लाइव'],
   ['length', 'Video length', 'वीडियो की लंबाई'],
-  ['time', 'Best time to post (IST)', 'पोस्ट का सही समय (IST)'],
+  ['time', 'Best time (IST)', 'सही समय (IST)'],
   ['top', 'Top videos', 'टॉप वीडियो'],
+  ['rivals', 'Vs competitors', 'प्रतिस्पर्धियों से तुलना'],
 ];
 
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -68,9 +76,11 @@ export default function YouTube({ meta }) {
   const [P, setP] = useState(null);
   const [on, setOn] = useState(null);
   const [sec, setSec] = useState('overview');
-  const [perM, setPerM] = useState('v');         // measure the Day · Week · Month tab opens with
-  const [cat0, setCat0] = useState(null);       // category the Categories tab opens with
-  const open = (tab, m, cat) => { if (m) setPerM(m); setCat0(cat || null); setSec(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const [sub, setSub] = useState('overview');   // section inside a format tab
+  const [perM, setPerM] = useState('v');         // measure the Day · Week · Month section opens with
+  const [cat0, setCat0] = useState(null);       // category the Categories section opens with
+  /** open('short' | 'video' | 'live' | 'overview', section, measure, category) */
+  const open = (tab, s2 = 'overview', m, cat) => { if (m) setPerM(m); setCat0(cat || null); setSub(s2); setSec(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   useEffect(() => {        // first load: find the data, open the newest full month
     api('/api/yt/data').then(x => {
@@ -92,7 +102,8 @@ export default function YouTube({ meta }) {
     });
   }, [range, meta]);
 
-  const M = useMemo(() => (d && !d.empty && P && on ? build(d, P, on) : null), [d, P, on]);
+  const Ms = useMemo(() => (d && !d.empty && P && on ? Object.fromEntries(FMTS.map(f => [f, build(d, P, on, '', f)])) : null), [d, P, on]);
+  const M = Ms?.short;
 
   if (d?.empty) return <EmptyYt />;
   if (!range || !d || !M) return <div className="loading">…</div>;
@@ -136,15 +147,11 @@ export default function YouTube({ meta }) {
       <Rivals model={model} on={new Set([...on].filter(n => n !== P))} setOn={s => setOn(new Set([...s, P]))} />
 
       <div className="sectabs" role="tablist">
-        {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} onClick={() => setSec(id)}>{lang === 'hi' ? hi : en}</button>)}
+        {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} className={'tab-' + id} onClick={() => open(id)}>
+          {id !== 'overview' && <i className="tab-dot" style={{ background: FMT[id][2] }} />}{lang === 'hi' ? hi : en}</button>)}
       </div>
-      {sec === 'overview' && <Dashboard M={M} d={d} open={open} />}
-      {sec === 'periods' && <Periods key={perM} M={M} m0={perM} />}
-      {sec === 'categories' && <Categories key={cat0 || 'all'} M={M} d={d} on={on} range={range} t0={cat0} />}
-      {sec === 'formats' && <><Formats M={M} /><PerVideo M={M} /></>}
-      {sec === 'length' && <Lengths M={M} d={d} />}
-      {sec === 'time' && <BestTime M={M} />}
-      {sec === 'top' && <TopVideos M={M} range={range} />}
+      {sec === 'overview' && <Dashboard Ms={Ms} d={d} open={open} />}
+      {sec !== 'overview' && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </>
   );
 }
@@ -152,7 +159,7 @@ export default function YouTube({ meta }) {
 /* ---------------- the numbers ---------------- */
 
 const blank = () => ({ n: 0, v: 0, l: 0, c: 0 });
-export function build(d, P, on, topic = '') {
+export function build(d, P, on, topic = '', fmt = '') {
   const names = d.channels.map(c => c.name).filter(n => n === P || on.has(n));
   const info = Object.fromEntries(d.channels.map(c => [c.name, c]));
   const days = daysBetween(d.start, d.end);
@@ -163,26 +170,25 @@ export function build(d, P, on, topic = '') {
   });
   const add = (o, n, v, l, c, mx) => { o.n += n; o.v += v; o.l += l; o.c += c; o.mx = Math.max(o.mx || 0, mx || 0); };
   d.days.forEach(([ch, day, f, t, n, v, l, c, mx]) => {
-    if (!tot[ch] || (topic && (t || 'other') !== topic)) return;
+    if (!tot[ch] || (topic && (t || 'other') !== topic) || (fmt && f !== fmt)) return;
     add(tot[ch], n, v, l, c, mx); add(totF[ch][f], n, v, l, c, mx);
     add(byDay[ch][day] || (byDay[ch][day] = blank()), n, v, l, c, mx);
   });
-  d.hours.forEach(([ch, w, h, n, v, a]) => {
-    if (!hr[ch]) return;
+  d.hours.forEach(([ch, f, w, h, n, v, a]) => {
+    if (!hr[ch] || (fmt && f !== fmt)) return;
     hr[ch][h].n += n; hr[ch][h].v += v; hr[ch][h].a = (hr[ch][h].a || 0) + (a || 0);
     wh[ch][w][h].n += n; wh[ch][w][h].v += v; wh[ch][w][h].a = (wh[ch][w][h].a || 0) + (a || 0);
   });
-  return { P, names, info, days, start: d.start, end: d.end, tot, totF, byDay, hr, wh, rivals: names.filter(n => n !== P), topic };
+  return { P, names, info, days, start: d.start, end: d.end, tot, totF, byDay, hr, wh, rivals: names.filter(n => n !== P), topic, fmt };
 }
 
 /** Measures for the overview: each is one channel's own number. */
 export const act = o => o.l + o.c;
 const MEASURES = [
-  { id: 'subs', en: 'Subscribers', hi: 'सब्सक्राइबर', help: ['Latest count in the file', 'फ़ाइल में सबसे नई गिनती'], get: (M, n) => M.info[n].subscribers ?? null },
   { id: 'videos', en: 'Videos posted', hi: 'पोस्ट किए वीडियो', help: ['All formats', 'सभी फ़ॉर्मेट'], get: (M, n) => M.tot[n].n },
-  { id: 'views', en: 'Video views', hi: 'वीडियो व्यूज़', help: ['Views of the videos posted in the period', 'अवधि में पोस्ट हुए वीडियो के व्यूज़'], get: (M, n) => M.tot[n].v },
+  { id: 'views', en: 'Views', hi: 'व्यूज़', help: ['Views of the videos posted in the period', 'अवधि में पोस्ट हुए वीडियो के व्यूज़'], get: (M, n) => M.tot[n].v },
   { id: 'avg', en: 'Views per video', hi: 'प्रति वीडियो व्यूज़', help: ['Views ÷ videos (average)', 'व्यूज़ ÷ वीडियो (औसत)'], get: (M, n) => div(M.tot[n].v, M.tot[n].n) },
-  { id: 'median', en: 'Middle video’s views (median)', hi: 'बीच वाले वीडियो के व्यूज़ (मीडियन)', help: ['Line up all videos by views: the one in the middle. Half got more, half less', 'सभी वीडियो को व्यूज़ से लगाएँ: बीच वाला। आधे को ज़्यादा, आधे को कम'], get: (M, n) => M.info[n].median?.all ?? null },
+  { id: 'median', en: 'Middle video’s views (median)', hi: 'बीच वाले वीडियो के व्यूज़ (मीडियन)', help: ['Line up all videos by views: the one in the middle. Half got more, half less', 'सभी वीडियो को व्यूज़ से लगाएँ: बीच वाला। आधे को ज़्यादा, आधे को कम'], get: (M, n) => M.info[n].median?.[M.fmt] ?? null },
   { id: 'actions', en: 'Actions', hi: 'एक्शन', help: ['Likes + comments', 'लाइक + कमेंट'], get: (M, n) => act(M.tot[n]) },
   { id: 'apv', en: 'Actions per video', hi: 'प्रति वीडियो एक्शन', help: ['(Likes + comments) ÷ videos', '(लाइक + कमेंट) ÷ वीडियो'], get: (M, n) => div(act(M.tot[n]), M.tot[n].n) },
   { id: 'apk', en: 'Actions per 1K views', hi: 'प्रति 1K व्यूज़ एक्शन', help: ['How many viewers react', 'कितने दर्शक प्रतिक्रिया देते हैं'], get: (M, n) => div(act(M.tot[n]) * 1000, M.tot[n].v), f: v => v.toLocaleString('en-US', { maximumFractionDigits: 1 }) },
@@ -190,7 +196,7 @@ const MEASURES = [
   { id: 'comments', en: 'Comments', hi: 'कमेंट', help: ['All videos in the period', 'अवधि के सभी वीडियो'], get: (M, n) => M.tot[n].c },
   { id: 'lpv', en: 'Likes per video', hi: 'प्रति वीडियो लाइक', help: ['Likes ÷ videos', 'लाइक ÷ वीडियो'], get: (M, n) => div(M.tot[n].l, M.tot[n].n) },
   { id: 'cpv', en: 'Comments per video', hi: 'प्रति वीडियो कमेंट', help: ['Comments ÷ videos', 'कमेंट ÷ वीडियो'], get: (M, n) => div(M.tot[n].c, M.tot[n].n), f: v => v.toLocaleString('en-US', { maximumFractionDigits: 1 }) },
-  { id: 'hits', en: 'Videos over 1M views', hi: '10 लाख+ व्यूज़ वाले वीडियो', help: ['Big hits', 'बड़े हिट'], get: (M, n) => M.info[n].hits_1m },
+  { id: 'hits', en: 'Videos over 1M views', hi: '10 लाख+ व्यूज़ वाले वीडियो', help: ['Big hits', 'बड़े हिट'], get: (M, n) => M.info[n].hits_1m?.[M.fmt] ?? 0 },
 ];
 const MID = id => MEASURES.find(m => m.id === id);
 
@@ -231,11 +237,11 @@ const TierLegend = () => {
 const cnt = v => (v === null || v === undefined ? '–' : v.toLocaleString('en-US'));
 
 /** Category totals per channel from the server summary. */
-export function catTotals(d, names) {
+export function catTotals(d, names, fmt) {
   const keys = (d.topic_names || []).map(x => x[0]);
   const c = {};
   keys.forEach(k => { c[k] = Object.fromEntries(names.map(n => [n, { n: 0, v: 0, l: 0, c: 0, med: null, mx: 0 }])); });
-  (d.topics || []).forEach(([ch, k, n, v, l, cm, med, mx]) => { if (c[k]?.[ch]) c[k][ch] = { n, v, l, c: cm, med, mx }; });
+  (d.topics || []).forEach(([ch, k, f, n, v, l, cm, med, mx]) => { if (c[k]?.[ch] && f === fmt) c[k][ch] = { n, v, l, c: cm, med, mx }; });
   return c;
 }
 
@@ -245,59 +251,6 @@ function MeasurePick({ list, value, onChange }) {
     <div className="seg no-export" role="group">
       {list.map(([id, en, hi]) => <button key={id} aria-pressed={value === id} onClick={() => onChange(id)}>{lang === 'hi' ? hi : en}</button>)}
     </div>
-  );
-}
-
-/* ---------------- 4. formats ---------------- */
-
-function Formats({ M }) {
-  const { lang } = useLang();
-  const narrow = useNarrow();
-  const share = (n, f) => div(M.totF[n][f].n * 100, M.tot[n].n);
-  const order = [...M.names].sort((a, b) => (share(b, 'short') ?? 0) - (share(a, 'short') ?? 0));
-  const data = order.map(n => ({ name: n, ...Object.fromEntries(FMTS.map(f => [f, Math.round((share(n, f) ?? 0) * 10) / 10])) }));
-  const typ = f => median(M.rivals.map(n => M.info[n].median?.[f] ?? null));
-  return (
-    <>
-      <div className="grid g3 yt-fmt">
-        {FMTS.map(f => {
-          const us = M.info[M.P].median?.[f] ?? null, t = typ(f), cnt = M.totF[M.P][f].n;
-          const good = us !== null && t !== null && us >= t;
-          return (
-            <div key={f} className={'verdict ' + (us === null ? '' : good ? 'good' : 'bad')} style={{ borderLeftColor: undefined }}>
-              <div className="yt-st-label" style={{ color: FMT[f][2] }}>{lang === 'hi' ? FMT[f][1] : FMT[f][0]}</div>
-              <div className="verdict-nums">
-                <div><small>{tx(lang, 'Our typical views', 'हमारे आम व्यूज़')}</small><b>{num(us)}</b></div>
-                <div><small>{tx(lang, 'Typical rival', 'आम प्रतिस्पर्धी')}</small><b style={{ color: 'var(--g500)' }}>{num(t)}</b></div>
-              </div>
-              <p className="small" style={{ fontWeight: 700 }}>{tx(lang, `${cnt.toLocaleString('en-US')} ${FMT[f][0].toLowerCase()} posted (${Math.round(share(M.P, f) ?? 0)}% of our videos). `, `${cnt.toLocaleString('en-US')} पोस्ट (हमारे वीडियो का ${Math.round(share(M.P, f) ?? 0)}%)। `)}
-                {us !== null && t !== null && (good ? tx(lang, 'A typical one of ours beats the typical rival.', 'हमारा आम वीडियो आम प्रतिस्पर्धी से आगे।') : tx(lang, 'A typical one of ours gets fewer views than the typical rival.', 'हमारे आम वीडियो को आम प्रतिस्पर्धी से कम व्यूज़।'))}</p>
-            </div>
-          );
-        })}
-      </div>
-
-      <ChartCard title={tx(lang, 'What each channel posts', 'कौन क्या पोस्ट करता है')} sub={tx(lang, 'Share of each channel’s videos by format. Sorted by Shorts share.', 'हर चैनल के वीडियो में फ़ॉर्मेट का हिस्सा। शॉर्ट्स के हिस्से से क्रम।')}
-        legend={<div className="chart-legend">{FMTS.map(f => <span key={f}><i style={{ background: FMT[f][2] }} />{lang === 'hi' ? FMT[f][1] : FMT[f][0]}</span>)}</div>}
-        table={{ cols: [tx(lang, 'Channel', 'चैनल'), ...FMTS.map(f => FMT[f][lang === 'hi' ? 1 : 0] + ' %')], rows: data.map(r => [r.name, ...FMTS.map(f => `${r[f]}%`)]) }}>
-        <ResponsiveContainer width="100%" height={Math.max(220, data.length * 34)}>
-          <BarChart data={data} layout="vertical" margin={{ top: 0, right: 16, left: 0, bottom: 0 }} barCategoryGap={6}>
-            <XAxis type="number" domain={[0, 100]} allowDataOverflow ticks={[0, 25, 50, 75, 100]} tick={AX} tickFormatter={v => `${v}%`} />
-            <YAxis type="category" dataKey="name" width={narrow ? 100 : 150} tick={({ x, y, payload }) => (
-              <text x={x} y={y} dy={4} textAnchor="end" fontSize={12} fontWeight={payload.value === M.P ? 900 : 600} fill={payload.value === M.P ? RED : '#3F3F46'}>{payload.value}</text>)} />
-            <Tooltip content={<Tip render={p => <><b>{p[0].payload.name}</b>{p.map(s => <div key={s.dataKey}>{s.name}: {s.value}%</div>)}</>} />} />
-            {FMTS.map(f => <Bar key={f} dataKey={f} stackId="a" name={FMT[f][lang === 'hi' ? 1 : 0]} fill={FMT[f][2]} stroke="#fff" strokeWidth={1} isAnimationActive={false} />)}
-          </BarChart>
-        </ResponsiveContainer>
-      </ChartCard>
-
-      <div className="grid g3">
-        {FMTS.map(f => (
-          <League key={f} title={tx(lang, `${FMT[f][0]}: typical views`, `${FMT[f][1]}: आम व्यूज़`)} sub={tx(lang, 'Views of the middle video of each channel.', 'हर चैनल के बीच वाले वीडियो के व्यूज़।')}
-            rows={board(M.names, M.P, n => M.info[n].median?.[f] ?? null)} tint={FMT[f][2]} fmt={num} showChange={false} />
-        ))}
-      </div>
-    </>
   );
 }
 
@@ -391,7 +344,7 @@ function BestTime({ M }) {
 
 function TopVideos({ M, range, topic = '' }) {
   const { lang } = useLang();
-  const [f, setF] = useState('');
+  const f = M.fmt || '';
   const [ours, setOurs] = useState(null);
   const [all, setAll] = useState(null);
   useEffect(() => {
@@ -399,15 +352,11 @@ function TopVideos({ M, range, topic = '' }) {
     api(`/api/yt/top?${q}&channel=${encodeURIComponent(M.P)}`).then(setOurs);
     api(`/api/yt/top?${q}&limit=40`).then(x => setAll(x.filter(v => M.names.includes(v.channel)).slice(0, 15)));
   }, [range, f, M.P, M.names, topic]);
-  const pick = (
-    <div className="seg no-export" role="group">
-      {[['', 'All', 'सभी'], ...FMTS.map(k => [k, FMT[k][0], FMT[k][1]])].map(([k, en, hi]) => <button key={k} aria-pressed={f === k} onClick={() => setF(k)}>{lang === 'hi' ? hi : en}</button>)}
-    </div>
-  );
+  const pick = null;
   return (
     <div className="grid g2">
-      <VideoList title={tx(lang, `${M.P}: top videos`, `${M.P}: टॉप वीडियो`)} rows={ours} P={M.P} pick={pick} />
-      <VideoList title={tx(lang, 'Top videos across the channels', 'सभी चैनलों के टॉप वीडियो')} rows={all} P={M.P} pick={pick} showChannel />
+      <VideoList title={tx(lang, `${M.P}: top ${FMT[f][0].toLowerCase()}`, `${M.P}: टॉप ${FMT[f][1]}`)} rows={ours} P={M.P} pick={pick} />
+      <VideoList title={tx(lang, `Top ${FMT[f][0].toLowerCase()} across the channels`, `सभी चैनलों के टॉप ${FMT[f][1]}`)} rows={all} P={M.P} pick={pick} showChannel />
     </div>
   );
 }
@@ -502,7 +451,7 @@ function Lengths({ M, d }) {
   const B = d.buckets || [];
   const cube = {};
   M.names.forEach(n => { cube[n] = Object.fromEntries(B.map(b => [b, { n: 0, v: 0, l: 0, c: 0, med: null }])); });
-  (d.durations || []).forEach(([c, b, n, v, l, cm, med]) => { if (cube[c]?.[b]) cube[c][b] = { n, v, l, c: cm, med }; });
+  (d.durations || []).forEach(([c, b, f, n, v, l, cm, med]) => { if (cube[c]?.[b] && f === M.fmt) cube[c][b] = { n, v, l, c: cm, med }; });
   const [, en, hi, get] = LEN_M.find(x => x[0] === mk);
   const val = (n, b) => get(cube[n][b], M.tot[n].n);
   const f = mk === 'share' ? (v => (v === null ? '–' : `${v}%`)) : mk === 'n' ? (v => (v === null ? '–' : v.toLocaleString('en-US'))) : num;
@@ -739,10 +688,10 @@ function Categories({ M, d, on, range, t0 = null }) {
   const C = useMemo(() => {
     const c = {};
     keys.forEach(k => { c[k] = Object.fromEntries(M.names.map(n => [n, { n: 0, v: 0, l: 0, c: 0, med: null, mx: 0 }])); });
-    (d.topics || []).forEach(([ch, k, n, v, l, cm, med, mx]) => { if (c[k]?.[ch]) c[k][ch] = { n, v, l, c: cm, med, mx }; });
+    (d.topics || []).forEach(([ch, k, f, n, v, l, cm, med, mx]) => { if (c[k]?.[ch] && f === M.fmt) c[k][ch] = { n, v, l, c: cm, med, mx }; });
     return c;
   }, [d, M]);
-  const MT = useMemo(() => (t ? build(d, P, on, t) : null), [d, P, on, t]);
+  const MT = useMemo(() => (t ? build(d, P, on, t, M.fmt) : null), [d, P, on, t, M.fmt]);
   if (t && MT) return <CategoryDetail t={t} name={names[t]} C={C[t]} M={M} MT={MT} range={range} back={() => setT(null)} />;
 
   const [, en, hi, get, isCount] = CAT_M.find(x => x[0] === mk);
@@ -860,5 +809,222 @@ function CategoryDetail({ t, name, C, M, MT, range, back }) {
       <h3 style={{ margin: '22px 0 10px' }}>{tx(lang, `${name}: top videos`, `${name}: टॉप वीडियो`)}</h3>
       <TopVideos M={M} range={range} topic={t} />
     </>
+  );
+}
+
+/* ---------------- one format: Shorts / Long videos / Live ---------------- */
+
+function FormatPage({ f, M, d, on, range, sub, setSub, perM, cat0, open }) {
+  const { lang } = useLang();
+  const name = lang === 'hi' ? FMT[f][1] : FMT[f][0];
+  return (
+    <>
+      <div className="fp-head" style={{ '--fc': FMT[f][2] }}>
+        <div><div className="fp-kick">{M.P} · YouTube</div><h2>{name}</h2>
+          <div className="fp-def">{{ short: tx(lang, 'Videos up to 60 s, or up to 3 min tagged #shorts', '60 सेकंड तक के वीडियो, या #shorts वाले 3 मिनट तक'),
+            video: tx(lang, 'Regular uploads that are not Shorts or live streams', 'शॉर्ट्स और लाइव के अलावा सामान्य अपलोड'),
+            live: tx(lang, 'Live streams: no length in the file, or 20 min+ with LIVE in the title', 'लाइव स्ट्रीम: फ़ाइल में लंबाई नहीं, या शीर्षक में LIVE के साथ 20 मिनट+')}[f]}</div></div>
+        <div className="fp-subs">{SUBS.map(([id, en, hi]) => <button key={id} aria-pressed={sub === id} onClick={() => setSub(id)}>{lang === 'hi' ? hi : en}</button>)}</div>
+      </div>
+      {sub === 'overview' && <FormatOverview M={M} setSub={setSub} />}
+      {sub === 'deep' && <DeepAnalysis M={M} range={range} />}
+      {sub === 'periods' && <Periods key={perM} M={M} m0={perM} />}
+      {sub === 'categories' && <Categories key={cat0 || 'all'} M={M} d={d} on={on} range={range} t0={cat0} />}
+      {sub === 'length' && <Lengths M={M} d={d} />}
+      {sub === 'time' && <BestTime M={M} />}
+      {sub === 'top' && <TopVideos M={M} range={range} />}
+      {sub === 'rivals' && <HeadToHead M={M} open={() => setSub('periods')} label={name} />}
+    </>
+  );
+}
+
+function FormatOverview({ M, setSub }) {
+  const { lang } = useLang();
+  const ref = useRef(null);
+  const fname = lang === 'hi' ? FMT[M.fmt][1] : FMT[M.fmt][0];
+  const cells = MEASURES.map(m => cellOf(M, m)).filter(c => c.r).map(c => ({ ...c, m: { ...c.m, en: `${FMT[M.fmt][0]} · ${c.m.en}`, hi: `${FMT[M.fmt][1]} · ${c.m.hi}` } }));
+  const sorted = [...cells].sort((a, b) => a.r.rank / a.of - b.r.rank / b.of);
+  const best = sorted.slice(0, 3), worst = sorted.slice(-3).reverse().filter(c => c.r.rank > 1);
+  return (
+    <>
+      <div className="card" ref={ref}>
+        <div className="card-head">
+          <div><h3>{tx(lang, `${M.P} · ${fname}: where we stand`, `${M.P} · ${fname}: हम कहाँ हैं`)}</h3>
+            <div className="card-sub">{tx(lang, `Only ${fname.toLowerCase()} are counted here. Rank among ${M.names.length} channels, ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}. Click a box to see it day, week and month wise.`,
+              `यहाँ सिर्फ़ ${fname} गिने गए हैं। ${M.names.length} चैनलों में रैंक, ${dayLabel(M.start, lang)} – ${dayLabel(M.end, lang)}। दिन, हफ़्ते और महीने के हिसाब से देखने के लिए बॉक्स पर क्लिक करें।`)}</div></div>
+          <button className="btn small ghost no-export" onClick={() => savePng(ref.current, `youtube ${fname} where we stand`)}>⤓ PNG</button>
+        </div>
+        <div className="grid g2" style={{ marginBottom: 12 }}>
+          <ul className="takeaways" style={{ margin: 0 }}>{best.map(c => <li key={c.m.id} className="good">{tx(lang, `Strong: ${c.m.en} — #${c.r.rank} of ${c.of}; ${gapNote(c, lang)}.`, `मज़बूत: ${c.m.hi} — ${c.of} में #${c.r.rank}; ${gapNote(c, lang)}।`)}</li>)}</ul>
+          <ul className="takeaways" style={{ margin: 0 }}>{worst.map(c => <li key={c.m.id} className="bad">{tx(lang, `Lacking: ${c.m.en} — #${c.r.rank} of ${c.of}; ${gapNote(c, lang)}.`, `कमज़ोर: ${c.m.hi} — ${c.of} में #${c.r.rank}; ${gapNote(c, lang)}।`)}</li>)}</ul>
+        </div>
+        <div className="yt-stand">{cells.map(c => <StandCard key={c.m.id} c={c} onClick={() => setSub('periods')} />)}</div>
+        <div className="row" style={{ marginTop: 8, gap: 8 }}><TierLegend /><button className="link" style={{ marginLeft: 'auto' }} onClick={() => setSub('deep')}>{tx(lang, 'Why? Open the deep analysis →', 'क्यों? गहरा विश्लेषण खोलें →')}</button></div>
+      </div>
+      <PerVideo M={M} />
+      <div className="grid g2" style={{ marginTop: 16 }}>
+        <League title={tx(lang, `${fname} · views`, `${fname} · व्यूज़`)} rows={cellOf(M, MID('views')).b} tint={FMT[M.fmt][2]} fmt={num} showChange={false} />
+        <League title={tx(lang, `${fname} · middle video’s views`, `${fname} · बीच वाले वीडियो के व्यूज़`)} sub={tx(lang, 'Line up a channel’s videos from most to least viewed and take the one in the middle.', 'चैनल के वीडियो को सबसे ज़्यादा से सबसे कम व्यूज़ तक लगाएँ और बीच वाला लें।')}
+          rows={cellOf(M, MID('median')).b} tint={FMT[M.fmt][2]} fmt={num} showChange={false} />
+      </div>
+    </>
+  );
+}
+
+/* ---------------- deep analysis ---------------- */
+
+const DIMS = [['topic', 'Category', 'कैटेगरी'], ['length', 'Video length', 'लंबाई'], ['hour', 'Posting time (IST)', 'पोस्ट का समय (IST)'], ['weekday', 'Day of week', 'हफ़्ते का दिन'], ['title', 'Title style', 'शीर्षक की शैली']];
+const TRAITS = {
+  script_hindi: ['Title mostly in Hindi', 'शीर्षक ज़्यादातर हिंदी में'], script_english: ['Title mostly in English letters', 'शीर्षक ज़्यादातर अंग्रेज़ी अक्षरों में'],
+  question: ['Question in the title (?)', 'शीर्षक में सवाल (?)'], exclaim: ['Exclamation in the title (!)', 'शीर्षक में (!)'],
+  hashtags3: ['3 or more hashtags', '3 या ज़्यादा हैशटैग'], no_hashtag: ['No hashtags', 'कोई हैशटैग नहीं'], says_live: ['Says LIVE', 'LIVE लिखा'],
+  breaking: ['Says Breaking / बड़ी खबर', 'Breaking / बड़ी खबर लिखा'], exclusive: ['Says Exclusive', 'Exclusive लिखा'], pipes: ['Uses | separators', '| से अलग हिस्से'],
+  number: ['Has a number', 'संख्या है'], long_title: ['Long title (over 80 characters)', 'लंबा शीर्षक (80+ अक्षर)'], short_title: ['Short title (80 characters or less)', 'छोटा शीर्षक (80 अक्षर तक)'],
+};
+const WD = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+
+function DeepAnalysis({ M, range }) {
+  const { lang } = useLang();
+  const [ins, setIns] = useState(null);
+  const [dim, setDim] = useState('topic');
+  const refT = useRef(null);
+  useEffect(() => { setIns(null); api(`/api/yt/insights?fmt=${M.fmt}&start=${range[0]}&end=${range[1]}&channel=${encodeURIComponent(M.P)}`).then(setIns).catch(() => setIns({ empty: true })); }, [M.fmt, M.P, range]);
+  if (!ins) return <div className="loading">{tx(lang, 'Working it out… (up to half a minute the first time)', 'विश्लेषण हो रहा है… (पहली बार आधा मिनट तक)')}</div>;
+  if (ins.empty || !ins.base[M.P]) return <p className="muted">{tx(lang, 'No videos in this format.', 'इस फ़ॉर्मेट में कोई वीडियो नहीं।')}</p>;
+  const P = M.P, fname = lang === 'hi' ? FMT[M.fmt][1] : FMT[M.fmt][0];
+  const rivals = ins.channels.filter(n => n !== P && M.names.includes(n));
+  const tn = Object.fromEntries((ins.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
+  const label = key => {
+    const [dm, k] = key.split('|');
+    if (dm === 'topic') return tn[k] || k;
+    if (dm === 'length') return lenLabel(k, lang);
+    if (dm === 'weekday') return wdLabel(WD[k], lang);
+    if (dm === 'title') return TRAITS[k]?.[lang === 'hi' ? 1 : 0] || k;
+    return `${k} IST`;
+  };
+  const dimName = key => { const d0 = DIMS.find(x => x[0] === key.split('|')[0]); return lang === 'hi' ? d0[2] : d0[1]; };
+  const B = ins.base[P];
+  const r2 = x => (x === null || x === undefined ? null : Math.round(x * 100) / 100);
+  const mkBase = { med: median(rivals.map(n => ins.base[n]?.med ?? null)), apk: r2(median(rivals.map(n => ins.base[n]?.apk ?? null))) };
+  const minN = Math.max(10, Math.round(B.n * 0.01));
+  const rows = Object.entries(ins.segments).map(([key, by]) => {
+    const us = by[P];
+    const rv = rivals.map(n => by[n]).filter(x => x && x.n >= 5);
+    const mk = { med: median(rv.map(x => x.med)), apk: r2(median(rv.map(x => x.apk))), share: median(rivals.map(n => by[n]?.share ?? 0)),
+      lift: median(rivals.filter(n => by[n]?.n >= 5 && ins.base[n]?.med).map(n => by[n].med / ins.base[n].med)) };
+    return { key, dim: key.split('|')[0], us, mk, liftV: us && B.med ? us.med / B.med : null, liftE: us && B.apk ? us.apk / B.apk : null,
+      gap: us && mk.med ? us.med / mk.med - 1 : null };
+  });
+  const ok = r => r.us && r.us.n >= minN;
+  const pctx = x => `${x >= 0 ? '+' : '−'}${Math.round(Math.abs(x) * 100)}%`;
+  const times = x => (x >= 1.95 ? `${Math.round(x * 10) / 10}×` : pctx(x - 1));
+  const engaging = rows.filter(r => ok(r) && r.liftE >= 1.15).sort((a, b) => b.liftE * Math.log(b.us.n) - a.liftE * Math.log(a.us.n)).slice(0, 6);
+  const viewsUp = rows.filter(r => ok(r) && r.liftV >= 1.2).sort((a, b) => b.liftV * Math.log(b.us.n) - a.liftV * Math.log(a.us.n)).slice(0, 6);
+  // missed: competitors post a bigger part of their videos here than we do, and it works for them (or it beats ours)
+  const missed = rows.filter(r => r.dim !== 'title' && r.mk.share >= 1.5 && (r.us?.share ?? 0) < r.mk.share * 0.75
+      && (r.mk.lift >= 1.1 || (r.gap !== null && r.gap <= -0.25)))
+    .sort((a, b) => (b.mk.share - (b.us?.share ?? 0)) * Math.max(b.mk.lift || 1, 1) - (a.mk.share - (a.us?.share ?? 0)) * Math.max(a.mk.lift || 1, 1)).slice(0, 6);
+  const lag = rows.filter(r => ok(r) && r.gap !== null && r.gap <= -0.25).sort((a, b) => a.gap * a.us.n - b.gap * b.us.n).slice(0, 6);
+  const overpost = rows.filter(r => ok(r) && r.dim !== 'title' && r.us.share >= Math.max(5, r.mk.share * 1.4) && r.liftV < 0.85).sort((a, b) => b.us.share - a.us.share).slice(0, 4);
+
+  const Item = ({ r, children }) => <li><span className="dp-dim">{dimName(r.key)}</span><b>{label(r.key)}</b><span className="dp-txt">{children}</span></li>;
+  const tbl = rows.filter(r => r.dim === dim && (r.us?.n || r.mk.share)).sort((a, b) => {
+    if (dim === 'hour') return ins.hour_blocks.indexOf(a.key.split('|')[1]) - ins.hour_blocks.indexOf(b.key.split('|')[1]);
+    if (dim === 'weekday') return WD[a.key.split('|')[1]] - WD[b.key.split('|')[1]];
+    if (dim === 'length') return ins.buckets.indexOf(a.key.split('|')[1]) - ins.buckets.indexOf(b.key.split('|')[1]);
+    return (b.us?.n ?? 0) - (a.us?.n ?? 0);
+  });
+  return (
+    <>
+      <div className="dp-verdict">
+        <div><small>{tx(lang, `${fname} · our middle video`, `${fname} · हमारा बीच वाला वीडियो`)}</small><b>{num(B.med)}</b><span>{tx(lang, `typical rival ${num(mkBase.med)}`, `आम प्रतिस्पर्धी ${num(mkBase.med)}`)}</span></div>
+        <div><small>{tx(lang, `${fname} · actions per 1K views`, `${fname} · प्रति 1K व्यूज़ एक्शन`)}</small><b>{B.apk ?? '–'}</b><span>{tx(lang, `typical rival ${mkBase.apk ?? '–'}`, `आम प्रतिस्पर्धी ${mkBase.apk ?? '–'}`)}</span></div>
+        <div><small>{tx(lang, `${fname} · actions per video`, `${fname} · प्रति वीडियो एक्शन`)}</small><b>{B.apv}</b><span>{tx(lang, `${cnt(B.n)} videos`, `${cnt(B.n)} वीडियो`)}</span></div>
+        <p>{tx(lang, `How to read this: every group below compares our ${fname.toLowerCase()} in that group with our usual ${fname.toLowerCase()} (what lifted us), and with the typical competitor in the same group (where we lag). Groups need at least ${minN} of our videos.`,
+          `कैसे पढ़ें: नीचे हर समूह में हमारे ${fname} की तुलना हमारे आम ${fname} से (किससे फ़ायदा हुआ) और उसी समूह में आम प्रतिस्पर्धी से (कहाँ पीछे) की गई है। समूह में हमारे कम से कम ${minN} वीडियो होने चाहिए।`)}</p>
+      </div>
+
+      <div className="dp-grid">
+        <section className="dp good">
+          <h3>{tx(lang, 'What made us more engaging', 'किससे ज़्यादा एंगेजमेंट मिला')}</h3>
+          <div className="card-sub">{tx(lang, `Groups where our actions per 1K views beat our usual ${B.apk}.`, `जहाँ हमारे प्रति 1K व्यूज़ एक्शन हमारे आम ${B.apk} से ज़्यादा रहे।`)}</div>
+          <ul>{engaging.length ? engaging.map(r => <Item key={r.key} r={r}>{tx(lang, `${r.us.apk} actions per 1K views (${times(r.liftE)} our usual) · ${cnt(r.us.n)} videos`, `${r.us.apk} प्रति 1K व्यूज़ एक्शन (हमारे आम का ${times(r.liftE)}) · ${cnt(r.us.n)} वीडियो`)}</Item>)
+            : <li className="muted">{tx(lang, 'No group clearly above our usual.', 'कोई समूह साफ़ तौर पर ऊपर नहीं।')}</li>}</ul>
+        </section>
+        <section className="dp good">
+          <h3>{tx(lang, 'What got us more views', 'किससे ज़्यादा व्यूज़ मिले')}</h3>
+          <div className="card-sub">{tx(lang, `Groups where our middle video beat our usual ${num(B.med)}.`, `जहाँ हमारा बीच वाला वीडियो हमारे आम ${num(B.med)} से ऊपर रहा।`)}</div>
+          <ul>{viewsUp.length ? viewsUp.map(r => <Item key={r.key} r={r}>{tx(lang, `middle video ${num(r.us.med)} (${times(r.liftV)} our usual) · ${cnt(r.us.n)} videos`, `बीच वाला वीडियो ${num(r.us.med)} (हमारे आम का ${times(r.liftV)}) · ${cnt(r.us.n)} वीडियो`)}</Item>)
+            : <li className="muted">{tx(lang, 'No group clearly above our usual.', 'कोई समूह साफ़ तौर पर ऊपर नहीं।')}</li>}</ul>
+        </section>
+        <section className="dp bad">
+          <h3>{tx(lang, 'Where we lag competitors', 'जहाँ हम प्रतिस्पर्धियों से पीछे')}</h3>
+          <div className="card-sub">{tx(lang, 'Same group, our middle video against the typical competitor’s. Biggest impact first.', 'उसी समूह में हमारा बीच वाला वीडियो बनाम आम प्रतिस्पर्धी का। सबसे बड़ा असर पहले।')}</div>
+          <ul>{lag.length ? lag.map(r => <Item key={r.key} r={r}>{tx(lang, `ours ${num(r.us.med)} vs typical competitor ${num(r.mk.med)} (${pctx(r.gap)}) · ${cnt(r.us.n)} of our videos`, `हमारा ${num(r.us.med)} बनाम आम प्रतिस्पर्धी ${num(r.mk.med)} (${pctx(r.gap)}) · हमारे ${cnt(r.us.n)} वीडियो`)}</Item>)
+            : <li className="muted">{tx(lang, 'We are not far behind in any group.', 'किसी समूह में हम बहुत पीछे नहीं।')}</li>}</ul>
+        </section>
+        <section className="dp miss">
+          <h3>{tx(lang, 'What we missed', 'हमने क्या छोड़ा')}</h3>
+          <div className="card-sub">{tx(lang, 'Groups that do well for competitors, where we post much less than they do.', 'जो समूह प्रतिस्पर्धियों के लिए अच्छा करते हैं, पर जहाँ हम उनसे बहुत कम पोस्ट करते हैं।')}</div>
+          <ul>{missed.length ? missed.map(r => <Item key={r.key} r={r}>{tx(lang, `${Math.round(r.mk.share * 10) / 10}% of a typical competitor’s videos, only ${Math.round((r.us?.share ?? 0) * 10) / 10}% of ours; competitors get ${times(r.mk.lift)} their usual views here${r.us ? ` (our middle video ${num(r.us.med)} vs their ${num(r.mk.med)})` : ''}`,
+            `आम प्रतिस्पर्धी के ${Math.round(r.mk.share * 10) / 10}% वीडियो, हमारे सिर्फ़ ${Math.round((r.us?.share ?? 0) * 10) / 10}%; यहाँ प्रतिस्पर्धियों को अपने आम का ${times(r.mk.lift)} व्यूज़${r.us ? ` (हमारा बीच वाला वीडियो ${num(r.us.med)}, उनका ${num(r.mk.med)})` : ''}`)}</Item>)
+            : <li className="muted">{tx(lang, 'No clear gap.', 'कोई साफ़ कमी नहीं।')}</li>}</ul>
+          {overpost.length > 0 && <>
+            <h4>{tx(lang, 'Effort not paying off', 'मेहनत का फ़ायदा नहीं')}</h4>
+            <ul>{overpost.map(r => <Item key={r.key} r={r}>{tx(lang, `${Math.round(r.us.share)}% of our videos (typical competitor ${Math.round(r.mk.share)}%) but our middle video is ${num(r.us.med)}, ${times(r.liftV)} our usual`,
+              `हमारे ${Math.round(r.us.share)}% वीडियो (आम प्रतिस्पर्धी ${Math.round(r.mk.share)}%), पर बीच वाला वीडियो ${num(r.us.med)}, हमारे आम का ${times(r.liftV)}`)}</Item>)}</ul></>}
+        </section>
+      </div>
+
+      <div className="card" ref={refT} style={{ marginTop: 16 }}>
+        <div className="card-head">
+          <div><h3>{tx(lang, `${fname}: group by group`, `${fname}: समूह-दर-समूह`)}</h3>
+            <div className="card-sub">{tx(lang, '“Typical competitor” is the middle of the selected competitors. Green: we beat them; orange: we are 25%+ behind.', '“आम प्रतिस्पर्धी” चुने गए प्रतिस्पर्धियों का बीच वाला है। हरा: हम आगे; नारंगी: हम 25%+ पीछे।')}</div></div>
+          <div className="row card-tools"><MeasurePick list={DIMS} value={dim} onChange={setDim} />
+            <button className="btn small ghost no-export" onClick={() => savePng(refT.current, `youtube ${fname} ${dim}`)}>⤓ PNG</button></div>
+        </div>
+        <div className="table-wrap" style={{ maxHeight: 'none' }}>
+          <table className="dp-table">
+            <thead><tr><th>{DIMS.find(x => x[0] === dim)[lang === 'hi' ? 2 : 1]}</th>
+              <th className="n">{tx(lang, 'Our videos', 'हमारे वीडियो')}</th><th className="n">{tx(lang, 'Share of ours', 'हमारे में हिस्सा')}</th><th className="n">{tx(lang, 'Share, typical competitor', 'हिस्सा, आम प्रतिस्पर्धी')}</th>
+              <th className="n">{tx(lang, 'Our middle video', 'हमारा बीच वाला वीडियो')}</th><th className="n">{tx(lang, 'Typical competitor’s', 'आम प्रतिस्पर्धी का')}</th><th className="n">{tx(lang, 'Gap', 'अंतर')}</th>
+              <th className="n">{tx(lang, 'Our actions / 1K views', 'हमारे एक्शन / 1K व्यूज़')}</th><th className="n">{tx(lang, 'Typical competitor’s', 'आम प्रतिस्पर्धी का')}</th></tr></thead>
+            <tbody>{tbl.map(r => (
+              <tr key={r.key}>
+                <td><b>{label(r.key)}</b></td>
+                <td className="n">{cnt(r.us?.n ?? 0)}</td>
+                <td className="n">{r.us ? `${r.us.share}%` : '0%'}</td>
+                <td className="n muted">{r.mk.share !== null ? `${Math.round(r.mk.share * 10) / 10}%` : '–'}</td>
+                <td className="n"><b>{num(r.us?.med)}</b></td>
+                <td className="n muted">{num(r.mk.med)}</td>
+                <td className="n"><span className={'dp-gap ' + (r.gap === null ? '' : r.gap >= 0 ? 'up' : r.gap <= -0.25 ? 'down' : '')}>{r.gap === null ? '–' : pctx(r.gap)}</span></td>
+                <td className="n">{r.us?.apk ?? '–'}</td>
+                <td className="n muted">{r.mk.apk ?? '–'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="grid g2" style={{ marginTop: 16 }}>
+        <EngList title={tx(lang, `Our most engaging ${fname.toLowerCase()}`, `हमारे सबसे ज़्यादा एंगेजिंग ${fname}`)} sub={tx(lang, `Most actions per 1K views, among videos with at least ${num(B.med)} views.`, `कम से कम ${num(B.med)} व्यूज़ वाले वीडियो में प्रति 1K व्यूज़ सबसे ज़्यादा एक्शन।`)} rows={ins.most_engaging} tn={tn} />
+        <EngList title={tx(lang, `Seen a lot, little reaction`, `देखे बहुत गए, प्रतिक्रिया कम`)} sub={tx(lang, 'Fewest actions per 1K views, among the same videos.', 'उन्हीं वीडियो में प्रति 1K व्यूज़ सबसे कम एक्शन।')} rows={ins.least_engaging} tn={tn} />
+      </div>
+    </>
+  );
+}
+
+function EngList({ title, sub, rows, tn }) {
+  const { lang } = useLang();
+  return (
+    <div className="card">
+      <h3>{title}</h3><div className="card-sub">{sub}</div>
+      <table className="lg vids"><colgroup><col style={{ width: 34 }} /><col /><col style={{ width: 92 }} /></colgroup><tbody>{rows.map((v, i) => (
+        <tr key={v.url}><td className="lg-pos"><span className="lg-num">{i + 1}</span></td>
+          <td className="lg-name"><a href={v.url} target="_blank" rel="noopener noreferrer" className="vid-t">{v.title}</a>
+            <div className="muted small">{dayLabel(v.day, lang)}, {hourLabel(v.hour)} IST · {tn[v.topic] || v.topic} · {num(v.views)} {tx(lang, 'views', 'व्यूज़')} · {num(v.actions)} {tx(lang, 'actions', 'एक्शन')}</div></td>
+          <td className="lg-val">{v.apk}<div className="muted small" style={{ fontWeight: 600 }}>{tx(lang, 'per 1K views', 'प्रति 1K व्यूज़')}</div></td></tr>
+      ))}</tbody></table>
+    </div>
   );
 }
