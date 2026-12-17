@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { useLang } from '../i18n.jsx';
 import { tx } from '../components/Bits.jsx';
 import { FMT, FMTS, dayLabel, num } from './YouTube.jsx';
-import { downloadCsv } from './YtTable.jsx';
+import { downloadCsv, STable } from './YtTable.jsx';
 
 /* Viral news: the big stories, who covered them first, when we covered them, and what we missed. */
 
@@ -81,7 +81,7 @@ export default function ViralTab({ range, d, P }) {
                   <span className="vr-more">{isOpen ? '▲' : '▼'}</span>
                 </div>
                 {isOpen && (
-                  <table className="ct vr-t2">
+                  <STable className="ct vr-t2">
                     <thead><tr><th>{tx(lang, 'Order', 'क्रम')}</th><th>{tx(lang, 'Channel', 'चैनल')}</th><th>{tx(lang, 'First video (IST)', 'पहला वीडियो (IST)')}</th><th className="n">{tx(lang, 'Videos', 'वीडियो')}</th>
                       <th className="n">{tx(lang, 'Views', 'व्यूज़')}</th><th className="n">{tx(lang, 'Likes', 'लाइक')}</th><th className="n">{tx(lang, 'Comments', 'कमेंट')}</th><th>{tx(lang, 'Biggest video', 'सबसे बड़ा वीडियो')}</th></tr></thead>
                     <tbody>{x.channels.map((c, k) => (
@@ -89,7 +89,7 @@ export default function ViralTab({ range, d, P }) {
                         <td className="n">{c.videos}</td><td className="n">{num(c.views)}</td><td className="n">{num(c.likes)}</td><td className="n">{num(c.comments)}</td>
                         <td className="vr-tt"><a href={c.top_url} target="_blank" rel="noopener noreferrer">{c.top_title}</a> · {num(c.top_views)}</td></tr>
                     ))}</tbody>
-                  </table>
+                  </STable>
                 )}
               </div>
             );

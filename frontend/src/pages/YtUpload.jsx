@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { STable } from './YtTable.jsx';
 import { api } from '../api.js';
 import { useLang } from '../i18n.jsx';
 import { dateTime } from '../format.js';
@@ -84,10 +85,10 @@ export default function YtUpload() {
             <a className="btn primary" href="#/youtube">{tx(lang, 'Open YouTube analysis →', 'यूट्यूब विश्लेषण खोलें →')}</a>
           </div>
           <div className="table-wrap" style={{ maxHeight: 'none' }}>
-            <table>
+            <STable>
               <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th><th className="n">{tx(lang, 'Videos', 'वीडियो')}</th><th>{tx(lang, 'From', 'से')}</th><th>{tx(lang, 'To', 'तक')}</th></tr></thead>
               <tbody>{res.channels.map(c => <tr key={c.name}><td><b>{c.name}</b></td><td className="n">{c.videos.toLocaleString('en-US')}</td><td>{dayLabel(c.from, lang)}</td><td>{dayLabel(c.to, lang)}</td></tr>)}</tbody>
-            </table>
+            </STable>
           </div>
         </div>
       )}
@@ -99,7 +100,7 @@ export default function YtUpload() {
           onConfirm={remove} onCancel={() => setDel(null)} />}
         {!list ? <div className="loading">…</div> : !list.length ? <p className="muted">{tx(lang, 'Nothing uploaded yet.', 'अभी कुछ अपलोड नहीं हुआ।')}</p> : (
           <div className="table-wrap" style={{ maxHeight: 'none' }}>
-            <table>
+            <STable>
               <thead><tr><th>{tx(lang, 'File', 'फ़ाइल')}</th><th>{tx(lang, 'Dates', 'तारीख़ें')}</th><th className="n">{tx(lang, 'Channels', 'चैनल')}</th>
                 <th className="n">{tx(lang, 'Videos in use', 'इस्तेमाल में वीडियो')}</th><th>{tx(lang, 'Uploaded', 'अपलोड')}</th><th></th></tr></thead>
               <tbody>{list.map(u => (
@@ -112,7 +113,7 @@ export default function YtUpload() {
                     <button className="btn small ghost" onClick={() => setDel(u)}>{tx(lang, 'Delete', 'हटाएँ')}</button></td>
                 </tr>
               ))}</tbody>
-            </table>
+            </STable>
           </div>
         )}
       </div>
@@ -172,7 +173,7 @@ function DataInUse({ uploads, upload0 }) {
       {!res ? <div className="loading">…</div> : (
         <>
           <div className="table-wrap" style={{ maxHeight: 640, opacity: res.loading ? 0.5 : 1 }}>
-            <table className="dv">
+            <STable className="dv">
               <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th><th>{tx(lang, 'Title', 'शीर्षक')}</th><th>{tx(lang, 'Published (IST)', 'पोस्ट (IST)')}</th>
                 <th>{tx(lang, 'Category', 'कैटेगरी')}</th><th>{tx(lang, 'Format', 'फ़ॉर्मेट')}</th><th className="n">{tx(lang, 'Length', 'लंबाई')}</th>
                 <th className="n">{tx(lang, 'Views', 'व्यूज़')}</th><th className="n">{tx(lang, 'Likes', 'लाइक')}</th><th className="n">{tx(lang, 'Comments', 'कमेंट')}</th><th className="n">{tx(lang, 'Actions', 'एक्शन')}</th></tr></thead>
@@ -187,7 +188,7 @@ function DataInUse({ uploads, upload0 }) {
                   <td className="n"><b>{n0(v.views)}</b></td><td className="n">{n0(v.likes)}</td><td className="n">{n0(v.comments)}</td><td className="n">{n0(v.likes + v.comments)}</td>
                 </tr>
               ))}</tbody>
-            </table>
+            </STable>
           </div>
           <div className="row" style={{ marginTop: 10, alignItems: 'center', gap: 8 }}>
             <button className="btn small" disabled={page === 0} onClick={() => setPage(p => p - 1)}>← {tx(lang, 'Previous', 'पिछला')}</button>

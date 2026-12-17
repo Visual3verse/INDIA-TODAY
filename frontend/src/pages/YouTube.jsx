@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { STable } from './YtTable.jsx';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api.js';
 import { useLang } from '../i18n.jsx';
@@ -550,14 +551,14 @@ function Lengths({ M, d }) {
             <button className="btn small ghost no-export" onClick={() => savePng(ref.current, 'youtube video length')}>⤓ PNG</button></div>
         </div>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
-          <table className="wk">
+          <STable className="wk">
             <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{B.map(b => <th key={b} className="n">{lenLabel(b, lang)}</th>)}</tr></thead>
             <tbody>{order.map(n => (
               <tr key={n} className={n === M.P ? 'ours' : ''}><td><b>{n}</b></td>
                 {B.map(b => { const r = rk[b].map[n]; return <td key={b} className={'n ' + (r ? 'tier-' + tierOf(r, rk[b].of) : '')}>{cube[n][b].n ? f(val(n, b)) : '–'}{r ? <small> #{r}</small> : null}</td>; })}
               </tr>
             ))}</tbody>
-          </table>
+          </STable>
         </div>
         <TierLegend />
       </div>
@@ -661,7 +662,7 @@ function Periods({ M, m0 = 'v', embedded }) {
           <button className="btn small ghost no-export" onClick={() => savePng(ref2.current, `youtube ${mname} by ${g}`)}>⤓ PNG</button>
         </div>
         <div className="table-wrap" style={{ maxHeight: g === 'day' ? 620 : 'none' }}>
-          <table className="wk pertable">
+          <STable className="wk pertable">
             <thead><tr><th>{tx(lang, GRAN.find(x => x[0] === g)[1], GRAN.find(x => x[0] === g)[2])}</th>{order.map(n => <th key={n} className={'n' + (n === P ? ' ours-h' : '')}>{n}</th>)}</tr></thead>
             <tbody>
               {per.map(p => (
@@ -676,7 +677,7 @@ function Periods({ M, m0 = 'v', embedded }) {
                 {order.map(n => <td key={n} className={'n' + (n === P ? ' ours-c' : '')}><b>{f(get(M.tot[n]))}</b></td>)}
               </tr>
             </tbody>
-          </table>
+          </STable>
         </div>
       </div>
     </>
@@ -766,7 +767,7 @@ function Categories({ M, d, on, range, t0 = null }) {
             <button className="btn small ghost no-export" onClick={() => savePng(ref.current, `youtube categories ${mname}`)}>⤓ PNG</button></div>
         </div>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
-          <table className="wk pertable">
+          <STable className="wk pertable">
             <thead><tr><th>{tx(lang, 'Category', 'कैटेगरी')}</th><th className="n">{tx(lang, 'Our rank', 'हमारी रैंक')}</th>
               {order.map(n => <th key={n} className={'n' + (n === P ? ' ours-h' : '')}>{n}</th>)}</tr></thead>
             <tbody>{[...info].sort((a, b) => b.us.v - a.us.v).map(x => {
@@ -778,7 +779,7 @@ function Categories({ M, d, on, range, t0 = null }) {
                 </tr>
               );
             })}</tbody>
-          </table>
+          </STable>
         </div>
       </div>
     </>
@@ -815,14 +816,14 @@ function CategoryDetail({ t, name, C, M, MT, range, back }) {
           <button className="btn small ghost no-export" onClick={() => savePng(ref.current, `youtube ${name} totals`)}>⤓ PNG</button>
         </div>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
-          <table className="wk pertable">
+          <STable className="wk pertable">
             <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{cols.map(c => <th key={c.id} className="n">{c.name}</th>)}</tr></thead>
             <tbody>{order.map(n => (
               <tr key={n} className={n === P ? 'ours' : ''}><td><b>{n}</b></td>
                 {cols.map(c => { const r = c.rk.map[n]; return <td key={c.id} className={'n ' + (r ? 'tier-' + tierOf(r, c.rk.of) : '')}>{c.f(c.get(C[n]))}{r ? <small> #{r}</small> : null}</td>; })}
               </tr>
             ))}</tbody>
-          </table>
+          </STable>
         </div>
       </div>
       <h3 style={{ margin: '22px 0 10px' }}>{tx(lang, `${name}: day, week and month`, `${name}: दिन, हफ़्ता और महीना`)}</h3>
@@ -1022,7 +1023,7 @@ function DeepAnalysis({ M, range }) {
             <button className="btn small ghost no-export" onClick={() => savePng(refT.current, `youtube ${fname} ${dim}`)}>⤓ PNG</button></div>
         </div>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
-          <table className="dp-table">
+          <STable className="dp-table">
             <thead><tr><th>{DIMS.find(x => x[0] === dim)[lang === 'hi' ? 2 : 1]}</th>
               <th className="n">{tx(lang, 'Our videos', 'हमारे वीडियो')}</th><th className="n">{tx(lang, 'Share of ours', 'हमारे में हिस्सा')}</th><th className="n">{tx(lang, 'Share, typical competitor', 'हिस्सा, आम प्रतिस्पर्धी')}</th>
               <th className="n">{tx(lang, 'Our views / video', 'हमारे व्यूज़ / वीडियो')}</th><th className="n">{tx(lang, 'Typical competitor’s', 'आम प्रतिस्पर्धी का')}</th><th className="n">{tx(lang, 'Gap', 'अंतर')}</th>
@@ -1040,7 +1041,7 @@ function DeepAnalysis({ M, range }) {
                 <td className="n muted">{r.mk.apk ?? '–'}</td>
               </tr>
             ))}</tbody>
-          </table>
+          </STable>
         </div>
       </div>
 

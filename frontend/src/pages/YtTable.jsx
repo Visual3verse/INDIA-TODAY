@@ -60,3 +60,64 @@ function TableModal({ title, columns, rows, highlight, onClose }) {
     </div>
   );
 }
+
+/* ---------- sorting for any table: <STable> works like <table>; click a column title to sort ----------
+   Values are read from what the cell shows: 1.2M, 23.4%, 1,234, #3, 10 h, 2.09× all sort as numbers; text sorts A→Z.
+   Rows stay as React elements (keys kept), so nothing else changes. tfoot (totals) stays at the bottom.
+   Set data-nosort on a <th> to leave that column out. */
+const textOf = n => (n === null || n === undefined || typeof n === 'boolean' ? '' : typeof n === 'string' || typeof n === 'number' ? String(n)
+  : Array.isArray(n) ? n.map(textOf).join(' ') : n.props ? textOf(n.props.children) : '');
+const MULT = { k: 1e3, m: 1e6, b: 1e9, l: 1e5, cr: 1e7 };
+export function sortValue(s) {
+  const t = String(s).trim().replace(/^[★#↳▲▼\s]+/, '');
+  const m = t.match(/^-?[\d,]*\.?\d+/);
+  if (!m) return t === '' || t === '–' || t === '-' ? null : t.toLowerCase();
+  const x = parseFloat(m[0].replace(/,/g, ''));
+  const suf = t.slice(m[0].length).trim().toLowerCase().match(/^(cr|k|m|b|l)\b/);
+  return x * (suf ? MULT[suf[1]] : 1);
+}
+const cellsOf = tr => React.Children.toArray(tr?.props?.children).filter(c => c && c.type);
+export function STable({ children, ...rest }) {
+  const { lang } = useLang();
+  const [s, setS] = useState(null);                       // { i, dir }: dir 1 = low → high / A → Z, -1 = high → low
+  const kids = React.Children.toArray(children);
+  const body = kids.find(el => el.type === 'tbody');
+  const bodyRows = body ? React.Children.toArray(body.props.children) : [];
+  const valOf = (r, i) => sortValue(textOf(cellsOf(r)[i]?.props?.children));
+  const click = i => setS(p => {
+    if (p && p.i === i) return { i, dir: -p.dir };
+    const numeric = bodyRows.some(r => typeof valOf(r, i) === 'number');
+    return { i, dir: numeric ? -1 : 1 };                   // first click: numbers high → low, text A → Z
+  });
+  const out = kids.map(el => {
+    if (el.type === 'thead') {
+      const trs = React.Children.toArray(el.props.children);
+      const last = trs.length - 1;
+      return React.cloneElement(el, {}, trs.map((tr, ti) => ti !== last ? tr : React.cloneElement(tr, {}, cellsOf(tr).map((th, i) => {
+        if (th.props['data-nosort'] !== undefined) return th;
+        const on = s && s.i === i;
+        return React.cloneElement(th, {
+          className: `${th.props.className || ''} sortable${on ? ' on' : ''}`.trim(),
+          title: th.props.title || tx(lang, 'Click to sort', 'क्रम के लिए क्लिक करें'),
+          onClick: e => { th.props.onClick?.(e); click(i); },
+        }, <>{th.props.children}<span className="st-arw">{on ? (s.dir > 0 ? ' ▲' : ' ▼') : ' ⇅'}</span></>);
+      }))));
+    }
+    if (el.type === 'tbody' && s) {
+      const vals = new Map(bodyRows.map(r => [r, valOf(r, s.i)]));
+      const sorted = [...bodyRows].sort((a, b) => {
+        const x = vals.get(a), y = vals.get(b);
+        if (x === null && y === null) return 0;
+        if (x === null) return 1;
+        if (y === null) return -1;
+        if (typeof x === 'number' && typeof y === 'number') return s.dir * (x - y);
+        if (typeof x === 'number') return -1;
+        if (typeof y === 'number') return 1;
+        return s.dir * String(x).localeCompare(String(y));
+      });
+      return React.cloneElement(el, {}, sorted);
+    }
+    return el;
+  });
+  return <table {...rest}>{out}</table>;
+}

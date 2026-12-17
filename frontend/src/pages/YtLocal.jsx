@@ -5,7 +5,7 @@ import { median } from '../analytics.js';
 import { savePng } from '../components/Charts.jsx';
 import { FMT, FMTS, dayLabel, num } from './YouTube.jsx';
 import { useDrill } from './YtDrill.jsx';
-import { TableBtn, downloadCsv } from './YtTable.jsx';
+import { TableBtn, downloadCsv, STable } from './YtTable.jsx';
 
 /* Local news: videos about a state, city or district (from the title), by state and channel.
    Each number is one channel's own videos. */
@@ -118,7 +118,7 @@ export default function LocalTab({ d, Ms }) {
         <div className="sx-switch sx-sort no-export">{MS.map(([k, en, hi]) => <button key={k} aria-pressed={mk === k} onClick={() => setMk(k)}>{lang === 'hi' ? hi : en}</button>)}</div>
         <div className="sx-sub" style={{ margin: '8px 0' }}>{tx(lang, 'States with the most local news first. The highest number in each row is green. Click a number to see the videos.', 'सबसे ज़्यादा स्थानीय खबरों वाले राज्य पहले। हर पंक्ति का सबसे बड़ा आँकड़ा हरा। वीडियो के लिए नंबर पर क्लिक करें।')}</div>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
-          <table className="ct">
+          <STable className="ct">
             <thead><tr><th>{tx(lang, 'State', 'राज्य')}</th>{order.map(n => <th key={n} className={'n' + (n === P ? ' us-h' : '')}>{n}</th>)}</tr></thead>
             <tbody>{stRows.map(r => {
               const mx = Math.max(...order.map(n => r[n] ?? -Infinity));
@@ -128,7 +128,7 @@ export default function LocalTab({ d, Ms }) {
                     onClick={() => S[r.state][n]?.n && drill({ channel: n, fmt: fq, geo: 'local', place: r.state, title: `${n} · ${r.state}` })}>{r[n] === null ? '–' : show(r[n])}</td>)}</tr>
               );
             })}</tbody>
-          </table>
+          </STable>
         </div>
         {states.length > 15 && <button className="link no-export" style={{ marginTop: 8 }} onClick={() => setShowAll(x => !x)}>{showAll ? tx(lang, 'Show top 15', 'टॉप 15 दिखाएँ') : tx(lang, `Show all ${states.length} states`, `सभी ${states.length} राज्य दिखाएँ`)}</button>}
       </section>
@@ -140,7 +140,7 @@ export default function LocalTab({ d, Ms }) {
               rows={topicKeys.map(t => Object.fromEntries([['t', tn[t] || t], ...order.map(n => [n, TP[t][n]?.n || 0])]))} />
             <button className="png-b" onClick={() => savePng(ref3.current, 'local stories by category')}>⤓ PNG</button></div></header>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
-          <table className="ct">
+          <STable className="ct">
             <thead><tr><th>{tx(lang, 'Category', 'कैटेगरी')}</th>{order.map(n => <th key={n} className={'n' + (n === P ? ' us-h' : '')}>{n}</th>)}</tr></thead>
             <tbody>{topicKeys.map(t => {
               const mx = Math.max(...order.map(n => TP[t][n]?.n || 0));
@@ -150,7 +150,7 @@ export default function LocalTab({ d, Ms }) {
                     onClick={() => v && drill({ channel: n, fmt: fq, geo: 'local', topic: t, title: `${n} · ${tn[t] || t} · local` })}>{v ? v.toLocaleString('en-US') : '–'}</td>; })}</tr>
               );
             })}</tbody>
-          </table>
+          </STable>
         </div>
       </section>
     </>

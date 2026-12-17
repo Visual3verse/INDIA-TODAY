@@ -6,7 +6,7 @@ import { FMT, FMTS, Periods, build, catTotals, dayLabel, num } from './YouTube.j
 import { ViewVideos, useDrill } from './YtDrill.jsx';
 import { savePng } from '../components/Charts.jsx';
 import { DashTypes } from './YtKinds.jsx';
-import { TableBtn, downloadCsv } from './YtTable.jsx';
+import { TableBtn, downloadCsv, STable } from './YtTable.jsx';
 import { DashSwot } from './YtInsights.jsx';
 
 /** ⤓ PNG for the panel (or list) the button sits in. Buttons and switches are left out of the picture. */
@@ -549,7 +549,7 @@ function LengthMatrix({ M, d }) {
       <div className="sx-switch sx-sort no-export">{ms.map(([k, label]) => <button key={k} aria-pressed={mk === k} onClick={() => setMk(k)}>{label}</button>)}</div>
       <div className="sx-sub" style={{ margin: '8px 0' }}>{tx(lang, 'Shortest on the left. The highest number in each length is green. Click a number to see those videos.', 'सबसे छोटे बाईं ओर। हर लंबाई का सबसे बड़ा आँकड़ा हरा। वीडियो देखने के लिए नंबर पर क्लिक करें।')}</div>
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
-        <table className="ct lm">
+        <STable className="ct lm">
           <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{groups.map(b => <th key={b} className="n">{lgName(b, lang).replace(/ \(.*\)/, '')}</th>)}</tr></thead>
           <tbody>{order.map(n => (
             <tr key={n} className={n === P ? 'ours' : ''}><td className="ct-n"><b>{n}</b></td>
@@ -559,7 +559,7 @@ function LengthMatrix({ M, d }) {
                   onClick={() => L[n][b]?.n && drill({ metric: mk, channel: n, fmt: f, ...lenF(b), extra: lgName(b, lang), title: `${n} · ${lgName(b, lang)} · ${fName(f, lang)}` })}>{v === null ? '–' : mk === 'n' ? full(v) : show(v)}</td>;
               })}</tr>
           ))}</tbody>
-        </table>
+        </STable>
       </div>
     </section>
   );
@@ -770,7 +770,7 @@ export function SubParts({ d, t, f, P, names, name }) {
       <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, `Each part of ${name}, read from the video titles. ${byLabel} for ${P} and for all channels together, which channel leads it and where we stand. Click a number for its videos.`,
         `${name} का हर हिस्सा, वीडियो के शीर्षक से। ${P} और सभी चैनलों के ${byLabel}, कौन सा चैनल आगे और हम कहाँ। वीडियो के लिए नंबर पर क्लिक करें।`)}</div>
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
-        <table className="ct sp-t">
+        <STable className="ct sp-t">
           <thead><tr><th>{tx(lang, 'Part', 'हिस्सा')}</th><th className="n">{tx(lang, `${P} posts`, `${P} पोस्ट`)}</th><th className="n">{`${P} · ${byLabel}`}</th>
             <th className="n">{tx(lang, `All channels · ${byLabel}`, `सभी चैनल · ${byLabel}`)}</th><th>{tx(lang, 'Leader', 'आगे')}</th><th className="n">{tx(lang, 'Our place', 'हमारी जगह')}</th></tr></thead>
           <tbody>{rows.map(x => { const nm = subName(d, t, x.k, lang); return (
@@ -780,7 +780,7 @@ export function SubParts({ d, t, f, P, names, name }) {
               <td className="n pickc" onClick={() => drill({ fmt: f, topic: t, sub: x.k, title: `${tx(lang, 'All channels', 'सभी चैनल')} · ${name} · ${nm}`, metric: by })}>{show(get(x))}</td>
               <td className={x.lead === P ? 'top-c' : ''}>{x.lead} <span className="muted small">{show(x.leadV)}</span></td>
               <td className="n">{x.rank ? `${x.rank} / ${x.of}` : tx(lang, 'none', 'कोई नहीं')}</td></tr>); })}</tbody>
-        </table>
+        </STable>
       </div>
     </section>
   );
@@ -859,7 +859,7 @@ export function DailyTab({ Ms }) {
         <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, 'Click a day to see its videos. ', 'वीडियो देखने के लिए दिन पर क्लिक करें। ')}{tx(lang, 'Views, likes and comments belong to the videos posted that day (counted when the file was made). Per post = that day’s number ÷ that day’s posts.',
           'व्यूज़, लाइक और कमेंट उस दिन पोस्ट हुए वीडियो के हैं (फ़ाइल बनने तक)। प्रति पोस्ट = उस दिन का आँकड़ा ÷ उस दिन की पोस्ट।')}</div>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
-          <table className="sx-daily">
+          <STable className="sx-daily">
             <thead><tr><th>{tx(lang, 'Date', 'तारीख़')}</th>{cols.map(([k, label]) => <th key={k} className={k.endsWith('pp') ? 'pp' : ''}>{label}</th>)}</tr></thead>
             <tbody>
               {rows.map(r => (
@@ -877,7 +877,7 @@ export function DailyTab({ Ms }) {
                 {cols.map(([k, , get, kind]) => <td key={k} className={k.endsWith('pp') ? 'pp' : ''}><b>{showAs(kind, T.n ? get(T) : null)}</b></td>)}
               </tr>
             </tbody>
-          </table>
+          </STable>
         </div>
       </section>
 
