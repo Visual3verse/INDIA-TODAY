@@ -44,7 +44,7 @@ function VideosPanel({ q, topicNames, onClose }) {
   const tn = Object.fromEntries((topicNames || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
   useEffect(() => {
     const p = new URLSearchParams();
-    Object.entries(q).forEach(([k, v]) => { if (k !== 'title' && v !== null && v !== undefined && v !== '') p.set(k, v); });
+    Object.entries(q).forEach(([k, v]) => { if (!['title', 'extra', 'metric'].includes(k) && v !== null && v !== undefined && v !== '') p.set(k, v); });
     p.set('sort', sort); p.set('offset', page * PAGE); p.set('limit', PAGE);
     setRes(r => (r ? { ...r, loading: true } : r));
     api(`/api/yt/videos?${p}`).then(setRes).catch(() => setRes({ total: 0, rows: [], sums: {} }));
@@ -80,6 +80,7 @@ function VideosPanel({ q, topicNames, onClose }) {
             <div><span>{tx(lang, 'Comments', 'कमेंट')}</span><b>{n0(s.comments)}</b></div>
           </div>
         )}
+        {res && <HowCalculated q={q} res={res} />}
         <div className="vp-tools">
           <select value={sort} onChange={e => { setSort(e.target.value); setPage(0); }}>{SORTS.map(([k, en, hi]) => <option key={k} value={k}>{lang === 'hi' ? hi : en}</option>)}</select>
           {res && <span className="muted small">{tx(lang, `Page ${page + 1} of ${n0(pages)}`, `पेज ${page + 1} / ${n0(pages)}`)}</span>}
@@ -110,5 +111,37 @@ function VideosPanel({ q, topicNames, onClose }) {
         </div>
       </aside>
     </div>
+  );
+}
+
+/** How each number is worked out from the videos listed below, with the real figures. */
+function HowCalculated({ q, res }) {
+  const { lang } = useLang();
+  const s = res.sums || {}, n = res.total || 0;
+  const days = q.start && q.end ? Math.round((new Date(q.end + 'T00:00:00Z') - new Date(q.start + 'T00:00:00Z')) / 86400000) + 1 : null;
+  const f = v => (v === null || v === undefined ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 }));
+  const a = (s.likes || 0) + (s.comments || 0);
+  const rows = [
+    ['n', tx(lang, 'Posts', 'पोस्ट'), tx(lang, 'count of the videos listed below', 'नीचे दिए वीडियो की गिनती'), n],
+    ['v', tx(lang, 'Views', 'व्यूज़'), tx(lang, `sum of the views of these ${f(n)} videos`, `इन ${f(n)} वीडियो के व्यूज़ का जोड़`), s.views],
+    ['l', tx(lang, 'Likes', 'लाइक'), tx(lang, `sum of their likes`, 'उनके लाइक का जोड़'), s.likes],
+    ['c', tx(lang, 'Comments', 'कमेंट'), tx(lang, `sum of their comments`, 'उनके कमेंट का जोड़'), s.comments],
+    ['a', tx(lang, 'Likes + Comments', 'लाइक + कमेंट'), `${f(s.likes)} + ${f(s.comments)}`, a],
+    ['vpp', tx(lang, 'Views per post', 'प्रति पोस्ट व्यूज़'), `${f(s.views)} ÷ ${f(n)}`, n ? s.views / n : null],
+    ['lpp', tx(lang, 'Likes per post', 'प्रति पोस्ट लाइक'), `${f(s.likes)} ÷ ${f(n)}`, n ? s.likes / n : null],
+    ['cpp', tx(lang, 'Comments per post', 'प्रति पोस्ट कमेंट'), `${f(s.comments)} ÷ ${f(n)}`, n ? s.comments / n : null],
+    ...(days ? [['vpd', tx(lang, 'Views per day', 'प्रति दिन व्यूज़'), tx(lang, `${f(s.views)} ÷ ${days} days`, `${f(s.views)} ÷ ${days} दिन`), s.views / days]] : []),
+  ];
+  const csv = `/api/yt/videos.csv?${new URLSearchParams(Object.entries(q).filter(([k, v]) => !['title', 'extra', 'metric'].includes(k) && v !== null && v !== undefined && v !== ''))}`;
+  return (
+    <details className="hc" open={!!q.metric}>
+      <summary>{tx(lang, 'How these numbers are calculated', 'ये आँकड़े कैसे निकाले गए')} <span>{tx(lang, '(click to open)', '(खोलने के लिए क्लिक करें)')}</span></summary>
+      <table className="hc-t"><tbody>{rows.map(([k, label, how, v]) => (
+        <tr key={k} className={q.metric === k ? 'on' : ''}><td><b>{label}</b></td><td className="hc-how">{how}</td><td className="n">= <b>{f(v)}</b></td></tr>
+      ))}</tbody></table>
+      <p className="hc-note">{tx(lang, 'Views, likes and comments are as recorded in the uploaded Excel file for each video (counted when the file was made). The page shows short forms like 90M = 90 million; hover a number for the exact figure.',
+        'व्यूज़, लाइक और कमेंट हर वीडियो के लिए अपलोड की गई एक्सेल फ़ाइल में दर्ज जैसे हैं (फ़ाइल बनने तक)। पेज पर छोटे रूप दिखते हैं, जैसे 90M = 9 करोड़; सटीक आँकड़े के लिए नंबर पर माउस ले जाएँ।')}</p>
+      <a className="btn small" href={csv}>⤓ {tx(lang, `Download all ${f(n)} videos with totals (CSV, opens in Excel)`, `सभी ${f(n)} वीडियो जोड़ के साथ डाउनलोड करें (CSV, एक्सेल में)`)}</a>
+    </details>
   );
 }

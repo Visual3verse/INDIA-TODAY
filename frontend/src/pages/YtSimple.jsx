@@ -52,12 +52,14 @@ const exact = (k, v) => (k === 'lpp' || k === 'cpp' || k === 'ppd' ? dec(v) : fu
 /** Big numbers for Aaj Tak in one format. */
 function BigNumbers({ M, compact, drill, metrics }) {
   const { lang } = useLang();
+  const drillFn = useDrill();
   const o = M.tot[M.P];
   return (
     <>
     <div className={'sx-big' + (compact ? ' compact' : '') + (!compact && !metrics ? ' nine' : '')}>
       {(metrics || METRICS(lang, !compact)).map(([k, label, get, show]) => (
-        <div key={k} className={PERK.has(k) ? 'per' : ''}><span>{compact ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{compact || PERK.has(k) ? show(get(o)) : full(get(o))}</b></div>
+        <div key={k} className={(PERK.has(k) ? 'per' : '') + (drill ? ' clk' : '')} onClick={drill ? () => drillFn({ ...drill, metric: k }) : undefined}
+          title={drill ? tx(lang, 'Click to see how this is calculated and the videos behind it', 'यह कैसे निकला और इसके पीछे के वीडियो देखने के लिए क्लिक करें') : undefined}><span>{compact ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{compact || PERK.has(k) ? show(get(o)) : full(get(o))}</b></div>
       ))}
     </div>
     {drill && <div className="sx-vv"><ViewVideos f={drill} /></div>}
@@ -155,7 +157,7 @@ export function ChannelTable({ M, title, rowsOf }) {
           <tbody>{order.map((r, i) => (
             <tr key={r.name} className={r.name === P ? 'ours' : ''}>
               <td className="n"><span className={'sx-rk r' + Math.min(i + 1, 4)}>{i + 1}</span></td>
-              <td className="ct-n" onClick={() => drill({ channel: r.name, fmt: f, ...(r.f || {}), title: `${r.name} · ${fName(f, lang)}` })}><b>{r.name}</b> <span className="vv-arrow">›</span></td>
+              <td className="ct-n" onClick={() => drill({ channel: r.name, fmt: f, ...(r.f || {}), title: `${r.name} · ${fName(f, lang)}`, metric: by })}><b>{r.name}</b> <span className="vv-arrow">›</span></td>
               {ms.map(([k, , g, show]) => { const v = g(r.o); return <td key={k} className={'n' + (v !== null && v === max[k] ? ' top-c' : '') + (by === k ? ' on' : '')} title={exact(k, v)}>{k === 'n' ? full(v) : show(v)}</td>; })}
             </tr>
           ))}</tbody>
@@ -185,7 +187,7 @@ export function FormatNumbers({ M }) {
           {METRICS(lang).map(([k, label, get, show]) => (
             <div key={k}><h3 className="sx-mh">{fName(f, lang)} · {label}</h3>
               <SortedBars title={`${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
-                onPick={n => drill({ channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
+                onPick={n => drill({ metric: k, channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
           ))}
         </div>
       </section>
@@ -263,7 +265,7 @@ function CategoryFocus({ M, d, t, name, C, back }) {
           {METRICS(lang).map(([k, label, get, show]) => (
             <div key={k}><h3 className="sx-mh">{name} · {label}</h3>
               <SortedBars title={`${name} · ${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(C[n]) }))} P={P} color={FMT[f][2]} show={show}
-                onPick={n => drill({ channel: n, fmt: f, topic: t, title: `${n} · ${name} · ${fName(f, lang)}` })} /></div>
+                onPick={n => drill({ metric: k, channel: n, fmt: f, topic: t, title: `${n} · ${name} · ${fName(f, lang)}` })} /></div>
           ))}
         </div>
       </section>
@@ -399,7 +401,7 @@ function FormatsTable({ Ms }) {
                 const id = `${f}:${k}`, v = getv(n, f, k), mx = colMax[id];
                 return (
                   <td key={id} className={'n pickc' + (v !== null && v === mx ? ' top-c' : '') + (view === 'all' && k === 'n' ? ' ft-first' : '')} title={exact(k, v)}
-                    onClick={() => Ms[f].tot[n]?.n && drill({ channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })}>
+                    onClick={() => Ms[f].tot[n]?.n && drill({ metric: k, channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })}>
                     {view === 'one' && <span className="ft-bar"><i style={{ width: `${Math.max(0, v ?? 0) / Math.max(1e-9, mx) * 100}%`, background: n === P ? 'var(--red)' : FMT[f][2] }} /></span>}
                     {showv(k, v)}</td>
                 );
@@ -472,7 +474,8 @@ export default function SimpleDashboard({ Ms, d, open }) {
             const o = Ms[f].tot[P];
             const ms = METRICS(lang);
             const cell = ([k, label, get, show]) => (
-              <div key={k} className={'hx-n' + (PERK.has(k) ? ' per' : '')}><span title={label}>{PERK.has(k) ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{show(get(o))}</b></div>
+              <div key={k} className={'hx-n clk' + (PERK.has(k) ? ' per' : '')} onClick={() => drill({ metric: k, channel: P, fmt: f, title: `${P} · ${fName(f, lang)} · ${label}` })}
+                title={tx(lang, 'Click to see how this is calculated', 'यह कैसे निकला, देखने के लिए क्लिक करें')}><span title={label}>{PERK.has(k) ? label.replace(/ per post/i, ' / post').replace(/^प्रति पोस्ट (.*)$/, '$1 / पोस्ट') : label}</span><b title={exact(k, get(o))}>{show(get(o))}</b></div>
             );
             return (
               <div key={f} className="hx-card" style={{ '--fc': FMT[f][2] }}>
@@ -551,7 +554,7 @@ function LengthMatrix({ M, d }) {
               {groups.map(b => {
                 const v = get(L[n][b]);
                 return <td key={b} className={'n pickc' + (v !== null && v === colMax[b] ? ' top-c' : '')} title={exact(mk, v)}
-                  onClick={() => L[n][b]?.n && drill({ channel: n, fmt: f, ...lenF(b), extra: lgName(b, lang), title: `${n} · ${lgName(b, lang)} · ${fName(f, lang)}` })}>{v === null ? '–' : mk === 'n' ? full(v) : show(v)}</td>;
+                  onClick={() => L[n][b]?.n && drill({ metric: mk, channel: n, fmt: f, ...lenF(b), extra: lgName(b, lang), title: `${n} · ${lgName(b, lang)} · ${fName(f, lang)}` })}>{v === null ? '–' : mk === 'n' ? full(v) : show(v)}</td>;
               })}</tr>
           ))}</tbody>
         </table>
@@ -607,7 +610,7 @@ export function LengthNumbers({ M, d }) {
             {M5.map(([k, label, get, show]) => (
               <div key={k}><h3 className="sx-mh">{lgName(sel, lang)} · {label}</h3>
                 <SortedBars title={`${lgName(sel, lang)} · ${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(L[n][sel]) }))} P={P} color={FMT[f][2]} show={show}
-                  onPick={n => drill({ channel: n, fmt: f, ...lenF(sel), extra: lgName(sel, lang), title: `${n} · ${lgName(sel, lang)} · ${fName(f, lang)}` })} /></div>
+                  onPick={n => drill({ metric: k, channel: n, fmt: f, ...lenF(sel), extra: lgName(sel, lang), title: `${n} · ${lgName(sel, lang)} · ${fName(f, lang)}` })} /></div>
             ))}
           </div>
         </section>
@@ -857,7 +860,7 @@ export function ViewsNumbers({ M, d }) {
           {VM.map(([k, label, get, show]) => (
             <div key={k}><h3 className="sx-mh">{fName(f, lang)} · {label}</h3>
               <SortedBars title={`${fName(f, lang)} · ${label}`} rows={M.names.map(n => ({ name: n, v: get(M.tot[n]) }))} P={P} color={FMT[f][2]} show={show}
-                onPick={n => drill({ channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
+                onPick={n => drill({ metric: k, channel: n, fmt: f, title: `${n} · ${fName(f, lang)}` })} /></div>
           ))}
         </div>
       </section>

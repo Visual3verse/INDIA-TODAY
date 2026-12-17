@@ -1030,3 +1030,12 @@ td.pickc { cursor: pointer; } td.pickc:hover { outline: 2px solid var(--ink); ou
 .tab-help { margin: -6px 0 14px; padding: 8px 12px; background: #F8FAFC; border: 1px solid #E5E7EB; border-left: 4px solid #111; border-radius: 8px; font-size: 13px; color: #374151; }
 .tab-help b { color: #111; margin-right: 4px; } .tab-help.sub { border-left-color: var(--fc); margin-top: -8px; }
 @media (max-width: 900px) { .fp-subs { overflow-x: auto; } }
+/* how a number is calculated */
+.hc { margin: 0 22px; padding: 10px 14px; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px; }
+.hc summary { cursor: pointer; font-weight: 900; font-size: 13.5px; } .hc summary span { font-weight: 600; color: var(--g500); font-size: 12px; }
+.hc-t { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.hc-t td { padding: 5px 6px; border-bottom: 1px solid #FDE68A; } .hc-t td.n { text-align: right; white-space: nowrap; } .hc-how { color: var(--g700); }
+.hc-t tr.on td { background: #FEF3C7; } .hc-t tr.on td:first-child { box-shadow: inset 3px 0 0 #D97706; }
+.hc-note { font-size: 12px; color: var(--g700); margin: 6px 0 8px; }
+.sx-big > div.clk { cursor: pointer; } .sx-big > div.clk:hover { box-shadow: 0 0 0 2px #111 inset; }
+.hx-n.clk { cursor: pointer; } .hx-n.clk:hover { box-shadow: 0 0 0 2px #111 inset; }

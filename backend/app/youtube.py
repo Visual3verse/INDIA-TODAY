@@ -433,6 +433,68 @@ def top(start: str | None = None, end: str | None = None, channel: str = "", fmt
              "length_s": v.length_s, "views": v.views, "likes": v.likes, "comments": v.comments, "topic": v.topic} for v in rows]
 
 
+def _video_filters(channel="", topic="", fmt="", q="", start=None, end=None, upload_id=None, len_min=None, len_max=None,
+                   hour_from=None, hour_to=None, weekday=None, kind="", geo="", place=""):
+    w = []
+    if channel:
+        w.append(YtVideo.channel == channel)
+    if topic:
+        w.append(YtVideo.topic == topic)
+    if fmt in ("short", "video", "live"):
+        w.append(YtVideo.fmt == fmt)
+    if q.strip():
+        w.append(YtVideo.title.ilike(f"%{q.strip()[:100]}%"))
+    if start:
+        w.append(YtVideo.day >= date.fromisoformat(start))
+    if end:
+        w.append(YtVideo.day <= date.fromisoformat(end))
+    if upload_id:
+        w.append(YtVideo.upload_id == upload_id)
+    if len_min is not None:
+        w.append(YtVideo.length_s >= len_min)
+    if len_max is not None:
+        w.append(YtVideo.length_s <= len_max)
+    if hour_from is not None:
+        w.append(YtVideo.hour >= hour_from)
+    if hour_to is not None:
+        w.append(YtVideo.hour < hour_to)
+    if weekday is not None:
+        w.append(YtVideo.weekday == weekday)
+    if kind:
+        w.append(YtVideo.kind.in_(kind.split(",")))
+    if geo:
+        w.append(YtVideo.geo == geo)
+    if place:
+        w.append(YtVideo.place == place)
+    return w
+
+
+@router.get("/videos.csv")
+def videos_csv(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
+               upload_id: int | None = None, len_min: int | None = None, len_max: int | None = None, hour_from: int | None = None,
+               hour_to: int | None = None, weekday: int | None = None, kind: str = "", geo: str = "", place: str = "",
+               db: Session = Depends(get_db)):
+    """Every video behind a number, as CSV (opens in Excel), with a totals row: to check the number yourself."""
+    import csv, io
+    from fastapi.responses import Response
+    w = _video_filters(channel, topic, fmt, q, start, end, upload_id, len_min, len_max, hour_from, hour_to, weekday, kind, geo, place)
+    buf = io.StringIO()
+    out = csv.writer(buf)
+    out.writerow(["Channel", "Title", "Link", "Published date (IST)", "Hour (IST)", "Format", "Published as", "Category", "Place",
+                  "Length (s)", "Views", "Likes", "Comments", "Likes + Comments"])
+    n = tv = tl = tc = 0
+    for v in db.scalars(select(YtVideo).where(*w).order_by(YtVideo.views.desc(), YtVideo.id).execution_options(yield_per=5000)):
+        out.writerow([v.channel, v.title, v.url, v.day.isoformat(), v.hour, v.fmt, v.kind or "", v.topic or "", v.place or v.geo or "",
+                      v.length_s, v.views, v.likes, v.comments, v.likes + v.comments])
+        n += 1; tv += v.views; tl += v.likes; tc += v.comments
+    out.writerow([])
+    out.writerow(["TOTAL", f"{n} videos", "", "", "", "", "", "", "", "", tv, tl, tc, tl + tc])
+    out.writerow(["PER POST", "", "", "", "", "", "", "", "", "", round(tv / n, 2) if n else "", round(tl / n, 2) if n else "",
+                  round(tc / n, 2) if n else "", round((tl + tc) / n, 2) if n else ""])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="videos_behind_the_number.csv"'})
+
+
 @router.get("/videos")
 def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
            upload_id: int | None = None, sort: str = "views", offset: int = 0, limit: int = 50,
