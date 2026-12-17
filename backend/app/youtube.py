@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from .db import get_db
 from .models import YtUpload, YtVideo
-from .topics import TOPIC_NAMES, VERSION as TOPIC_VERSION, classify, topic_of
+from .topics import SUB_NAMES, TOPIC_NAMES, VERSION as TOPIC_VERSION, classify, sub_of, topic_of
 import threading as _th
 from . import shapes as SH
 
@@ -127,7 +127,7 @@ def read_file(fileobj) -> tuple[list[dict], list[str]]:
             videos[str(url).strip()[:255]] = dict(
                 channel=channel_name(g(r, "Property"), ws.title), url=str(url).strip()[:255], title=title,
                 published=when, day=local.date(), hour=local.hour, weekday=local.weekday(),
-                fmt=video_format(length, title), topic=tp, geo=geo, place=place, topic_v=TOPIC_VERSION, length_s=length, views=to_int(g(r, "Total Video Views")),
+                fmt=video_format(length, title), topic=tp, sub=sub_of(tp, title), geo=geo, place=place, topic_v=TOPIC_VERSION, length_s=length, views=to_int(g(r, "Total Video Views")),
                 likes=to_int(g(r, "Likes")), comments=to_int(g(r, "Comments")),
                 subscribers=to_int(g(r, "Audience")) or None)
     wb.close()
@@ -215,7 +215,7 @@ def _sort_topics():
                 vals = []
                 for i, t in rows:
                     tp, geo, place = classify(t)
-                    vals.append({"id": i, "topic": tp, "geo": geo, "place": place, "topic_v": TOPIC_VERSION})
+                    vals.append({"id": i, "topic": tp, "sub": sub_of(tp, t), "geo": geo, "place": place, "topic_v": TOPIC_VERSION})
                 db.execute(update(YtVideo), vals)
                 db.commit()
             _cache.clear()
@@ -277,6 +277,10 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
         select(YtVideo.channel, YtVideo.geo, YtVideo.place, YtVideo.fmt, YtVideo.topic, func.count(), func.sum(YtVideo.views),
                func.sum(YtVideo.likes), func.sum(YtVideo.comments)).where(inr)
         .group_by(YtVideo.channel, YtVideo.geo, YtVideo.place, YtVideo.fmt, YtVideo.topic))]
+    # channel × category × part of the category × format: videos, views, likes, comments
+    subs = [[c, t or "other", sb or "other", f, n, int(v or 0), int(l or 0), int(cm or 0)] for c, t, sb, f, n, v, l, cm in db.execute(
+        select(YtVideo.channel, YtVideo.topic, YtVideo.sub, YtVideo.fmt, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
+               func.sum(YtVideo.comments)).where(inr, YtVideo.sub.is_not(None)).group_by(YtVideo.channel, YtVideo.topic, YtVideo.sub, YtVideo.fmt))]
     kinds = [[c, k or "unchecked", f, n, int(v or 0), int(l or 0), int(cm or 0)] for c, k, f, n, v, l, cm in db.execute(
         select(YtVideo.channel, YtVideo.kind, YtVideo.fmt, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes),
                func.sum(YtVideo.comments)).where(inr).group_by(YtVideo.channel, YtVideo.kind, YtVideo.fmt))]
@@ -304,7 +308,7 @@ def data(start: str | None = None, end: str | None = None, db: Session = Depends
     out = {"empty": False, "start": s.isoformat(), "end": e.isoformat(), "days_available": [d.isoformat() for d in days_all],
            "channels": sorted(chan.values(), key=lambda x: x["name"]), "days": days, "hours": hours,
            "durations": durations, "buckets": [b for b, _ in BUCKETS],
-           "topics": topics, "topic_names": TOPIC_NAMES, "kinds": kinds, "places": places,
+           "topics": topics, "topic_names": TOPIC_NAMES, "subs": subs, "sub_names": SUB_NAMES, "kinds": kinds, "places": places,
            "sorting": TOPIC_JOB["running"],
            "lengths": [[c, b, f, n, v, lk, cm] for (c, b, f), (n, v, lk, cm) in sorted(fine.items())],
            "length_groups": [b for b, _ in FINE]}
@@ -434,8 +438,12 @@ def top(start: str | None = None, end: str | None = None, channel: str = "", fmt
 
 
 def _video_filters(channel="", topic="", fmt="", q="", start=None, end=None, upload_id=None, len_min=None, len_max=None,
-                   hour_from=None, hour_to=None, weekday=None, kind="", geo="", place=""):
+                   hour_from=None, hour_to=None, weekday=None, kind="", geo="", place="", sub="", ids=""):
     w = []
+    if ids:
+        w.append(YtVideo.id.in_([int(x) for x in ids.split(",")[:2000] if x.strip().isdigit()]))
+    if sub:
+        w.append(YtVideo.sub == sub)
     if channel:
         w.append(YtVideo.channel == channel)
     if topic:
@@ -473,13 +481,13 @@ def _video_filters(channel="", topic="", fmt="", q="", start=None, end=None, upl
 def videos_breakdown(by: str = "day", channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None,
                      end: str | None = None, upload_id: int | None = None, len_min: int | None = None, len_max: int | None = None,
                      hour_from: int | None = None, hour_to: int | None = None, weekday: int | None = None, kind: str = "",
-                     geo: str = "", place: str = "", db: Session = Depends(get_db)):
+                     geo: str = "", place: str = "", sub: str = "", ids: str = "", db: Session = Depends(get_db)):
     """The videos behind a number, added up by day, channel, category, format, hour or weekday: the rows sum to the total."""
     col = {"day": YtVideo.day, "channel": YtVideo.channel, "topic": YtVideo.topic, "fmt": YtVideo.fmt, "hour": YtVideo.hour,
-           "weekday": YtVideo.weekday}.get(by)
+           "weekday": YtVideo.weekday, "sub": YtVideo.sub}.get(by)
     if col is None:
-        raise HTTPException(400, "by must be day, channel, topic, fmt, hour or weekday")
-    w = _video_filters(channel, topic, fmt, q, start, end, upload_id, len_min, len_max, hour_from, hour_to, weekday, kind, geo, place)
+        raise HTTPException(400, "by must be day, channel, topic, sub, fmt, hour or weekday")
+    w = _video_filters(channel, topic, fmt, q, start, end, upload_id, len_min, len_max, hour_from, hour_to, weekday, kind, geo, place, sub, ids)
     rows = db.execute(select(col, func.count(), func.sum(YtVideo.views), func.sum(YtVideo.likes), func.sum(YtVideo.comments))
                       .where(*w).group_by(col).order_by(col)).all()
     return {"by": by, "rows": [{"k": k.isoformat() if hasattr(k, "isoformat") else k, "n": n, "views": int(v or 0), "likes": int(l or 0),
@@ -489,12 +497,12 @@ def videos_breakdown(by: str = "day", channel: str = "", topic: str = "", fmt: s
 @router.get("/videos.csv")
 def videos_csv(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
                upload_id: int | None = None, len_min: int | None = None, len_max: int | None = None, hour_from: int | None = None,
-               hour_to: int | None = None, weekday: int | None = None, kind: str = "", geo: str = "", place: str = "",
+               hour_to: int | None = None, weekday: int | None = None, kind: str = "", geo: str = "", place: str = "", sub: str = "", ids: str = "",
                db: Session = Depends(get_db)):
     """Every video behind a number, as CSV (opens in Excel), with a totals row: to check the number yourself."""
     import csv, io
     from fastapi.responses import Response
-    w = _video_filters(channel, topic, fmt, q, start, end, upload_id, len_min, len_max, hour_from, hour_to, weekday, kind, geo, place)
+    w = _video_filters(channel, topic, fmt, q, start, end, upload_id, len_min, len_max, hour_from, hour_to, weekday, kind, geo, place, sub, ids)
     buf = io.StringIO()
     out = csv.writer(buf)
     out.writerow(["Channel", "Title", "Link", "Published date (IST)", "Hour (IST)", "Format", "Published as", "Category", "Place",
@@ -516,11 +524,11 @@ def videos_csv(channel: str = "", topic: str = "", fmt: str = "", q: str = "", s
 def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start: str | None = None, end: str | None = None,
            upload_id: int | None = None, sort: str = "views", offset: int = 0, limit: int = 50,
            len_min: int | None = None, len_max: int | None = None, hour_from: int | None = None, hour_to: int | None = None,
-           weekday: int | None = None, kind: str = "", geo: str = "", place: str = "", db: Session = Depends(get_db)):
+           weekday: int | None = None, kind: str = "", geo: str = "", place: str = "", sub: str = "", ids: str = "", db: Session = Depends(get_db)):
     """The stored videos the analysis uses, page by page, with filters (length in seconds, both ends included;
     hour_from <= IST hour < hour_to; weekday 0 = Monday). Also returns the totals of the matching videos."""
     ensure_topics(db)
-    w = _video_filters(channel, topic, fmt, q, start, end, upload_id, len_min, len_max, hour_from, hour_to, weekday, kind, geo, place)
+    w = _video_filters(channel, topic, fmt, q, start, end, upload_id, len_min, len_max, hour_from, hour_to, weekday, kind, geo, place, sub, ids)
     order = {"views": YtVideo.views.desc(), "newest": YtVideo.published.desc(), "oldest": YtVideo.published.asc(),
              "likes": YtVideo.likes.desc(), "comments": YtVideo.comments.desc(),
              "actions": (YtVideo.likes + YtVideo.comments).desc()}.get(sort, YtVideo.views.desc())
@@ -537,7 +545,7 @@ def videos(channel: str = "", topic: str = "", fmt: str = "", q: str = "", start
         {"channel": v.channel, "title": v.title, "url": v.url, "published_utc": v.published.isoformat(), "day": v.day.isoformat(),
          "hour": v.hour, "minute": (v.published + IST).minute, "fmt": v.fmt, "topic": v.topic, "length_s": v.length_s,
          "views": v.views, "likes": v.likes, "comments": v.comments, "subscribers": v.subscribers, "upload_id": v.upload_id,
-         "shape": v.shape, "kind": v.kind, "geo": v.geo, "place": v.place} for v in rows]}
+         "shape": v.shape, "kind": v.kind, "sub": v.sub, "geo": v.geo, "place": v.place} for v in rows]}
 
 
 SH.on_change = lambda: _cache.clear()

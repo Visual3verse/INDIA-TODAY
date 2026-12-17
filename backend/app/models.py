@@ -106,6 +106,7 @@ class YtVideo(Base):
     shape: Mapped[str | None] = mapped_column(String(1), nullable=True, index=True)    # YouTube player: v vertical, h horizontal, x unavailable
     geo: Mapped[str | None] = mapped_column(String(10), nullable=True, index=True)     # local | national | world (topics.py)
     place: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)   # state for local news
+    sub: Mapped[str | None] = mapped_column(String(20), nullable=True)                  # part of the category (topics.SUBS)
     topic_v: Mapped[int | None] = mapped_column(Integer, nullable=True)                 # topics.VERSION used
     kind: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)    # upload | premiere | stream | nosave | live_now | upcoming | gone
     fmt_guess: Mapped[str | None] = mapped_column(String(6), nullable=True)            # format from length/title, before the shape check

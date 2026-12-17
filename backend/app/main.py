@@ -45,7 +45,7 @@ def setup_database():
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN topic VARCHAR(16)"))
         if "shape" not in cols:
             con.execute(text("ALTER TABLE yt_videos ADD COLUMN shape VARCHAR(1)"))
-        for col, typ in (("geo", "VARCHAR(10)"), ("place", "VARCHAR(40)"), ("topic_v", "INTEGER")):
+        for col, typ in (("geo", "VARCHAR(10)"), ("place", "VARCHAR(40)"), ("topic_v", "INTEGER"), ("sub", "VARCHAR(20)")):
             if col not in cols:
                 con.execute(text(f"ALTER TABLE yt_videos ADD COLUMN {col} {typ}"))
         if "kind" not in cols:

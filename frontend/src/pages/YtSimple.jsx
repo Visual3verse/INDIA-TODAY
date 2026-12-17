@@ -7,6 +7,7 @@ import { ViewVideos, useDrill } from './YtDrill.jsx';
 import { savePng } from '../components/Charts.jsx';
 import { DashTypes } from './YtKinds.jsx';
 import { TableBtn, downloadCsv } from './YtTable.jsx';
+import { DashSwot } from './YtInsights.jsx';
 
 /** ⤓ PNG for the panel (or list) the button sits in. Buttons and switches are left out of the picture. */
 function Png({ list }) {
@@ -256,6 +257,7 @@ function CategoryFocus({ M, d, t, name, C, back }) {
         <header className="sx-h"><Png /><h2>{P} · {name} · {fName(f, lang)}</h2></header>
         <BigNumbers M={{ P, tot: { [P]: C[P] } }} drill={{ channel: P, fmt: f, topic: t, title: `${P} · ${name} · ${fName(f, lang)}` }} />
       </section>
+      <SubParts d={d} t={t} f={f} P={P} names={M.names} name={name} />
       <ChannelTable M={M} title={tx(lang, `Every channel · ${name} · ${fName(f, lang)}`, `हर चैनल · ${name} · ${fName(f, lang)}`)}
         rowsOf={() => M.names.map(n => ({ name: n, o: C[n], f: { topic: t } }))} />
       <section className="sx-panel">
@@ -455,7 +457,7 @@ function TrendTable({ chans, periods, rows, agg, get, show, mk, P, hidden, title
 }
 
 /** The dashboard: subscribers, then each format's three numbers and sorted lists, then categories. */
-export default function SimpleDashboard({ Ms, d, open }) {
+export default function SimpleDashboard({ Ms, d, open, range }) {
   const { lang } = useLang();
   const drill = useDrill();
   const M0 = Ms.short, P = M0.P;
@@ -463,6 +465,7 @@ export default function SimpleDashboard({ Ms, d, open }) {
   return (
     <div className="sx">
       <DashTrend Ms={Ms} />
+      {range && <DashSwot range={range} P={P} open={open} />}
       <section className="hx">
         <div className="hx-band">
           <div><div className="hx-kick">{P} · YouTube</div><div className="hx-period">{dayLabel(M0.start, lang)} – {dayLabel(M0.end, lang, { day: 'numeric', month: 'short', year: 'numeric' })} · IST</div></div>
@@ -666,38 +669,65 @@ function OurTable({ rows: rows0, label, f, onRow, onVideos, natural }) {
   );
 }
 
+/** Sub-part names and totals: d.subs rows are [channel, category, part, format, videos, views, likes, comments]. */
+export const subName = (d, t, k, lang) => {
+  if (k === 'other') return tx(lang, 'Other', 'अन्य');
+  const x = (d.sub_names || []).find(r => r[0] === t && r[1] === k);
+  return x ? (lang === 'hi' ? x[3] : x[2]) : k;
+};
+export function subTotals(d, t, f, chans) {
+  const o = {};
+  (d.subs || []).forEach(([c, tt, k, ff, n, v, l, cm]) => {
+    if (tt !== t || ff !== f || (chans && !chans.includes(c))) return;
+    const x = (o[k] = o[k] || { k, n: 0, v: 0, l: 0, c: 0, by: {} });
+    x.n += n; x.v += v; x.l += l; x.c += cm; x.by[c] = { n, v, l, c: cm };
+  });
+  return Object.values(o);
+}
+
 function DashCategories({ Ms, d, open }) {
   const { lang } = useLang();
   const [f, setF] = useState('short');
   const [by, setBy] = useState('n');
   const M = Ms[f], P = M.P;
+  const [ch, setCh] = useState(P);
+  const [openK, setOpenK] = useState(() => new Set());
   const drill = useDrill();
   const C = useMemo(() => catTotals(d, M.names, f), [d, M.names, f]);
   const tn = Object.fromEntries((d.topic_names || []).map(([k, en, hi]) => [k, lang === 'hi' ? hi : en]));
   const MS = METRICS(lang).filter(([k]) => k !== 'vpd');
   const [, byLabel, get, show] = MS.find(m => m[0] === by) || MS[0];
   const LC = useListCtl();
-  const all = Object.keys(C).filter(k => C[k][P].n).map(k => ({ k, name: tn[k] || k, o: C[k][P], v: get(C[k][P]) ?? 0 }));
+  const all = Object.keys(C).filter(k => C[k][ch]?.n).map(k => ({ k, name: tn[k] || k, o: C[k][ch], v: get(C[k][ch]) ?? 0 }));
   const rows = LC.apply(all).rows;
   const max = Math.max(1e-9, ...all.map(r => r.v));
-  const total = rows.reduce((a, r) => a + (r.o.n || 0), 0) || 1;
+  const total = all.reduce((a, r) => a + (r.o.n || 0), 0) || 1;
+  const parts = k => subTotals(d, k, f, [ch]).map(x => ({ ...x, o: x.by[ch], v: get(x.by[ch]) ?? 0 })).sort((a, b) => b.v - a.v);
+  const hasParts = k => (d.sub_names || []).some(r => r[0] === k);
+  const toggle = k => setOpenK(o => { const x = new Set(o); x.has(k) ? x.delete(k) : x.add(k); return x; });
+  const chans = [P, ...M.names.filter(n => n !== P)];
   return (
     <section className="sx-panel">
-      <header className="sx-h"><Png /><h2>{tx(lang, `${P} · ${fName(f, lang)} by category`, `${P} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
-        <div className="row" style={{ gap: 8 }}><Pick f={f} setF={setF} /><button className="sx-link" onClick={() => open(f, 'categories')}>{tx(lang, 'Open →', 'खोलें →')}</button></div></header>
+      <header className="sx-h"><Png /><h2>{tx(lang, `${ch} · ${fName(f, lang)} by category`, `${ch} · कैटेगरी के हिसाब से ${fName(f, lang)}`)}</h2>
+        <div className="row" style={{ gap: 8 }}>
+          <select className="sx-select no-export" value={ch} onChange={e => setCh(e.target.value)} aria-label={tx(lang, 'Channel', 'चैनल')}>{chans.map(n => <option key={n}>{n}</option>)}</select>
+          <Pick f={f} setF={setF} /><button className="sx-link" onClick={() => open(f, 'categories')}>{tx(lang, 'Open →', 'खोलें →')}</button></div></header>
       <div className="sx-switch sx-sort no-export"><span>{tx(lang, 'Sort by', 'क्रम')}</span>{MS.map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div>
-      <div style={{ marginTop: 8 }}>{LC.ctl}</div>
-      <div className="sx-sub" style={{ margin: '8px 0 10px' }}>{tx(lang, `Sorted by ${byLabel.toLowerCase()}, most first. Click a category for every channel; “Videos ›” lists our videos in it.`,
-        `${byLabel} के हिसाब से, सबसे ज़्यादा पहले। हर चैनल के लिए कैटेगरी पर क्लिक करें; “वीडियो ›” उसमें हमारे वीडियो दिखाता है।`)}</div>
+      <div className="row no-export" style={{ marginTop: 8, gap: 10, alignItems: 'center' }}>{LC.ctl}
+        <button className="sx-link" onClick={() => setOpenK(o => (o.size ? new Set() : new Set(rows.map(r => r.k).filter(hasParts))))}>{openK.size ? tx(lang, 'Close all parts', 'सभी हिस्से बंद करें') : tx(lang, 'Open all parts', 'सभी हिस्से खोलें')}</button></div>
+      <div className="sx-sub" style={{ margin: '8px 0 10px' }}>{tx(lang, `Sorted by ${byLabel.toLowerCase()}, most first. “▸ parts” opens what the category is made of (e.g. Crime → Murder, Fraud, Courts). Click a category for every channel; click a part or “Videos ›” for its videos.`,
+        `${byLabel} के हिसाब से, सबसे ज़्यादा पहले। “▸ हिस्से” खोलता है कि कैटेगरी किससे बनी है (जैसे अपराध → हत्या, ठगी, अदालत)। हर चैनल के लिए कैटेगरी पर क्लिक करें; वीडियो के लिए हिस्से या “वीडियो ›” पर।`)}</div>
       <div className="cg">
-        {rows.map((r, i) => (
-          <div key={r.k} className="cg-row" role="button" tabIndex={0} onClick={() => open(f, 'categories', null, r.k)} onKeyDown={e => e.key === 'Enter' && open(f, 'categories', null, r.k)}>
+        {rows.map((r, i) => { const isOpen = openK.has(r.k); const ps = isOpen ? parts(r.k) : []; const pmax = Math.max(1e-9, ...ps.map(x => x.v)); return (
+          <div key={r.k} className={'cg-wrap' + (isOpen ? ' open' : '')}>
+          <div className="cg-row" role="button" tabIndex={0} onClick={() => open(f, 'categories', null, r.k)} onKeyDown={e => e.key === 'Enter' && open(f, 'categories', null, r.k)}>
             <span className="cg-i">{i + 1}</span>
             <div className="cg-main">
               <div className="cg-top">
                 <b className="cg-name">{r.name}</b>
-                <span className="cg-share">{tx(lang, `${(r.o.n / total * 100).toFixed(1)}% of our posts`, `हमारी पोस्ट का ${(r.o.n / total * 100).toFixed(1)}%`)}</span>
-                <button className="vv small" onClick={e => { e.stopPropagation(); drill({ channel: P, fmt: f, topic: r.k, title: `${P} · ${r.name} · ${fName(f, lang)}` }); }}>{tx(lang, 'Videos ›', 'वीडियो ›')}</button>
+                <span className="cg-share">{tx(lang, `${(r.o.n / total * 100).toFixed(1)}% of ${ch === P ? 'our' : ch + '’s'} posts`, `${ch} की पोस्ट का ${(r.o.n / total * 100).toFixed(1)}%`)}</span>
+                {hasParts(r.k) && <button className="cg-parts no-export" aria-expanded={isOpen} onClick={e => { e.stopPropagation(); toggle(r.k); }}>{isOpen ? '▾' : '▸'} {tx(lang, 'parts', 'हिस्से')}</button>}
+                <button className="vv small" onClick={e => { e.stopPropagation(); drill({ channel: ch, fmt: f, topic: r.k, title: `${ch} · ${r.name} · ${fName(f, lang)}` }); }}>{tx(lang, 'Videos ›', 'वीडियो ›')}</button>
               </div>
               <div className="cg-bar"><i style={{ width: `${r.v / max * 100}%`, background: FMT[f][2] }} /><em title={exact(by, r.v)}>{show(r.v)}</em></div>
               <div className="cg-stats">
@@ -705,7 +735,52 @@ function DashCategories({ Ms, d, open }) {
               </div>
             </div>
           </div>
-        ))}
+          {isOpen && <div className="cg-subs">{ps.length ? ps.map(x => { const nm = subName(d, r.k, x.k, lang); return (
+            <button key={x.k} className="cg-sub" onClick={() => drill({ channel: ch, fmt: f, topic: r.k, sub: x.k, title: `${ch} · ${r.name} · ${nm} · ${fName(f, lang)}`, metric: by })}>
+              <span className="cg-sn">{nm}</span>
+              <span className="cg-sb"><i style={{ width: `${x.v / pmax * 100}%`, background: FMT[f][2] }} /></span>
+              <b title={exact(by, x.v)}>{show(x.v)}</b>
+              <span className="cg-ss">{(x.o.n / (r.o.n || 1) * 100).toFixed(0)}% {tx(lang, 'of posts', 'पोस्ट')}</span>
+              <span className="vv-arrow">›</span>
+            </button>); }) : <p className="muted small">{tx(lang, 'Parts are still being worked out; check again in a minute.', 'हिस्से अभी तय हो रहे हैं; एक मिनट बाद देखें।')}</p>}</div>}
+          </div>); })}
+      </div>
+    </section>
+  );
+}
+
+/** Inside a category: what it is made of, for us and for every channel. */
+export function SubParts({ d, t, f, P, names, name }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const [by, setBy] = useState('v');
+  const MS = METRICS(lang).filter(([k]) => ['n', 'v', 'a', 'vpp'].includes(k));
+  const [, byLabel, get, show] = MS.find(m => m[0] === by) || MS[0];
+  const rows = subTotals(d, t, f, names).map(x => {
+    const us = x.by[P] || { n: 0, v: 0, l: 0, c: 0 };
+    const rk = Object.keys(x.by).sort((a, b) => (get(x.by[b]) ?? 0) - (get(x.by[a]) ?? 0));
+    return { ...x, us, lead: rk[0], leadV: get(x.by[rk[0]]), rank: us.n ? rk.indexOf(P) + 1 : null, of: rk.length };
+  }).sort((a, b) => (get(b) ?? 0) - (get(a) ?? 0));
+  if (!rows.length) return null;
+  const fn = fName(f, lang);
+  return (
+    <section className="sx-panel">
+      <header className="sx-h"><Png /><h2>{tx(lang, `${name}: what it is made of · ${fn}`, `${name}: किससे बनी है · ${fn}`)}</h2>
+        <div className="sx-switch no-export">{MS.map(([k, label]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{label}</button>)}</div></header>
+      <div className="sx-sub" style={{ marginBottom: 8 }}>{tx(lang, `Each part of ${name}, read from the video titles. ${byLabel} for ${P} and for all channels together, which channel leads it and where we stand. Click a number for its videos.`,
+        `${name} का हर हिस्सा, वीडियो के शीर्षक से। ${P} और सभी चैनलों के ${byLabel}, कौन सा चैनल आगे और हम कहाँ। वीडियो के लिए नंबर पर क्लिक करें।`)}</div>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="ct sp-t">
+          <thead><tr><th>{tx(lang, 'Part', 'हिस्सा')}</th><th className="n">{tx(lang, `${P} posts`, `${P} पोस्ट`)}</th><th className="n">{`${P} · ${byLabel}`}</th>
+            <th className="n">{tx(lang, `All channels · ${byLabel}`, `सभी चैनल · ${byLabel}`)}</th><th>{tx(lang, 'Leader', 'आगे')}</th><th className="n">{tx(lang, 'Our place', 'हमारी जगह')}</th></tr></thead>
+          <tbody>{rows.map(x => { const nm = subName(d, t, x.k, lang); return (
+            <tr key={x.k}><td className="ct-n"><b>{nm}</b></td>
+              <td className="n pickc" onClick={() => x.us.n && drill({ channel: P, fmt: f, topic: t, sub: x.k, title: `${P} · ${name} · ${nm}`, metric: 'n' })}>{x.us.n.toLocaleString('en-US')}</td>
+              <td className="n pickc" onClick={() => x.us.n && drill({ channel: P, fmt: f, topic: t, sub: x.k, title: `${P} · ${name} · ${nm}`, metric: by })}>{x.us.n ? show(get(x.us)) : '–'}</td>
+              <td className="n pickc" onClick={() => drill({ fmt: f, topic: t, sub: x.k, title: `${tx(lang, 'All channels', 'सभी चैनल')} · ${name} · ${nm}`, metric: by })}>{show(get(x))}</td>
+              <td className={x.lead === P ? 'top-c' : ''}>{x.lead} <span className="muted small">{show(x.leadV)}</span></td>
+              <td className="n">{x.rank ? `${x.rank} / ${x.of}` : tx(lang, 'none', 'कोई नहीं')}</td></tr>); })}</tbody>
+        </table>
       </div>
     </section>
   );

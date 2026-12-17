@@ -13,6 +13,7 @@ import { TableBtn, downloadCsv } from './YtTable.jsx';
 const TCOL = { short: '#8A5FA8', regular: '#3E6FA8', premiere: '#2F9A7E', live: '#C08A2E' };
 const TFILT = { short: { fmt: 'short' }, regular: { fmt: 'video', kind: 'upload' }, premiere: { fmt: 'video', kind: 'premiere' }, live: { fmt: 'live' } };
 const SUBS = [
+  ['summary', 'Summary', 'सारांश', 'The month in one page: the main findings, each card opens its detail.', 'एक पेज में महीना: मुख्य बातें, हर कार्ड अपना ब्योरा खोलता है।'],
   ['market', 'Market', 'बाज़ार', 'Who wins each video type, how concentrated views are, what drove the big days, and the best hours and days.', 'हर वीडियो प्रकार में कौन आगे, व्यूज़ कितने केंद्रित, बड़े दिन किससे बने, और सबसे अच्छे घंटे व दिन।'],
   ['content', 'Content', 'कंटेंट', 'Which topics and programme types beat each channel’s normal (lift), for the market and every channel.', 'कौन से विषय और कार्यक्रम हर चैनल के सामान्य से बेहतर (लिफ़्ट), बाज़ार और हर चैनल के लिए।'],
   ['timing', 'Timing', 'समय', 'How fast each channel posts on breaking stories, whether being first pays, and festivals before, on and after the day.', 'ब्रेकिंग खबरों पर कौन कितनी जल्दी, पहले होने का फ़ायदा, और त्योहार से पहले, उस दिन और बाद में।'],
@@ -22,9 +23,9 @@ const SUBS = [
 const LIFT = v => (v === null || v === undefined ? '–' : v.toFixed(2));
 const liftCls = v => (v === null || v === undefined ? '' : v >= 1.2 ? 'up' : v <= 0.8 ? 'down' : '');
 
-export default function InsightsTab({ range, P }) {
+export default function InsightsTab({ range, P, sub0 }) {
   const { lang } = useLang();
-  const [sub, setSub] = useState('market');
+  const [sub, setSub] = useState(SUBS.some(x => x[0] === sub0) ? sub0 : 'summary');
   const [m, setM] = useState(null);
   useEffect(() => { setM(null); api(`/api/yt/market?start=${range[0]}&end=${range[1]}&channel=${encodeURIComponent(P)}`).then(setM).catch(() => setM({ empty: true })); }, [range, P]);
   const help = SUBS.find(s => s[0] === sub);
@@ -36,9 +37,9 @@ export default function InsightsTab({ range, P }) {
         <div className="fp-subs">{SUBS.map(([id, en, hi, hen, hhi]) => <button key={id} aria-pressed={sub === id} className="tip" data-tip={lang === 'hi' ? hhi : hen} onClick={() => setSub(id)}>{lang === 'hi' ? hi : en}</button>)}</div>
       </div>
       <div className="tab-help sub" style={{ '--fc': '#111' }}><b>ⓘ</b> {lang === 'hi' ? help[4] : help[3]}</div>
-      {sub === 'method' ? <Method /> : !m ? <div className="loading">{tx(lang, 'Working it out across every video… (up to a minute the first time)', 'हर वीडियो पर गणना… (पहली बार एक मिनट तक)')}</div>
+      {sub === 'method' ? <Method m={m} /> : !m ? <div className="loading">{tx(lang, 'Working it out across every video… (up to a minute the first time)', 'हर वीडियो पर गणना… (पहली बार एक मिनट तक)')}</div>
         : m.empty ? <p className="muted">{tx(lang, 'No videos in this period.', 'इस अवधि में कोई वीडियो नहीं।')}</p>
-        : sub === 'market' ? <Market m={m} /> : sub === 'content' ? <Content m={m} /> : sub === 'timing' ? <Timing m={m} /> : <Strategy m={m} />}
+        : sub === 'summary' ? <Summary m={m} go={setSub} /> : sub === 'market' ? <Market m={m} /> : sub === 'content' ? <Content m={m} /> : sub === 'timing' ? <Timing m={m} /> : <Strategy m={m} />}
     </>
   );
 }
@@ -63,6 +64,7 @@ const formName = (m, k, lang) => { const x = m.forms.find(y => y[0] === k); retu
 /* ---------------- market ---------------- */
 function Market({ m }) {
   const { lang } = useLang();
+  const [twView, setTwView] = useState('chart');
   const drill = useDrill();
   const P = m.channel;
   const types = m.types.map(t => t[0]);
@@ -75,8 +77,15 @@ function Market({ m }) {
   return (
     <>
       <Panel title={tx(lang, 'Every channel wins a different video type', 'हर चैनल अलग वीडियो प्रकार में आगे')} csv={twCsv}
-        sub={tx(lang, 'Videos above 1 million views, by video type (big number), and the share above 100,000 (small). ★ marks the leader of each type. Click a cell for those videos.',
-          '10 लाख से ज़्यादा व्यूज़ वाले वीडियो, प्रकार के हिसाब से (बड़ा आँकड़ा), और 1 लाख से ऊपर का हिस्सा (छोटा)। ★ हर प्रकार का अगुआ। वीडियो के लिए सेल पर क्लिक करें।')}>
+        right={<div className="sx-switch">{[['chart', tx(lang, 'Chart', 'चार्ट')], ['table', tx(lang, 'Table', 'टेबल')]].map(([k, l]) => <button key={k} aria-pressed={twView === k} onClick={() => setTwView(k)}>{l}</button>)}</div>}
+        sub={<ul className="in-how">
+          <li>{tx(lang, 'Rows are channels; columns are the 4 kinds of video: Shorts, Regular video (normal uploads), Premiere, Live.', 'पंक्तियाँ चैनल हैं; कॉलम 4 तरह के वीडियो: शॉर्ट्स, सामान्य वीडियो (सामान्य अपलोड), प्रीमियर, लाइव।')}</li>
+          <li>{tx(lang, 'Big number = how many of that channel’s videos of that kind crossed 1 million views (the real hits).', 'बड़ा नंबर = उस चैनल के उस तरह के कितने वीडियो 10 लाख व्यूज़ पार गए (असली हिट)।')}</li>
+          <li>{tx(lang, 'Small % = share of its videos of that kind that crossed 100,000 views: how often it gets a decent hit, whatever its volume.', 'छोटा % = उसके उस तरह के वीडियो में से कितने प्रतिशत 1 लाख व्यूज़ पार गए: मात्रा जो भी हो, अच्छा हिट कितनी बार।')}</li>
+          <li>{tx(lang, 'Grey line = number of videos of that kind, and the typical (middle) video’s views.', 'ग्रे लाइन = उस तरह के वीडियो की संख्या, और आम (बीच वाले) वीडियो के व्यूज़।')}</li>
+          <li>{tx(lang, '★ green = the leader of that kind (most 1M+ videos). Different channels lead different kinds; click any cell to see the videos.', '★ हरा = उस तरह में अगुआ (सबसे ज़्यादा 10 लाख+ वीडियो)। अलग-अलग चैनल अलग तरह में आगे; वीडियो देखने के लिए किसी भी सेल पर क्लिक करें।')}</li>
+        </ul>}>
+        {twView === 'table' ? (<>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
           <table className="ct in-tw">
             <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{types.map(t => <th key={t} className="n" style={{ color: TCOL[t] }}>{tname(m, t, lang)}</th>)}</tr></thead>
@@ -88,6 +97,7 @@ function Market({ m }) {
               </tr>))}</tbody>
           </table>
         </div>
+        </>) : <TypeWins m={m} />}
       </Panel>
 
       <Panel title={tx(lang, 'How concentrated each channel’s views are', 'हर चैनल के व्यूज़ कितने केंद्रित')}
@@ -110,6 +120,8 @@ function Market({ m }) {
         </div>
       </Panel>
 
+      <League m={m} />
+      <Mix m={m} />
       <Panel title={tx(lang, 'The month, day by day: what drove the big days', 'महीना दिन-ब-दिन: बड़े दिन किससे बने')}
         sub={tx(lang, `Views of each day’s uploads, all channels, by video type. A typical day is ${num(m.typical_day)}. The biggest days are listed with their top topics and videos.`,
           `हर दिन के अपलोड के व्यूज़, सभी चैनल, प्रकार के हिसाब से। आम दिन ${num(m.typical_day)}। सबसे बड़े दिन उनके मुख्य विषयों और वीडियो के साथ।`)}
@@ -168,6 +180,7 @@ function Market({ m }) {
           </table>
         </Panel>
       </div>
+      <BigVideos m={m} />
     </>
   );
 }
@@ -231,6 +244,8 @@ function Content({ m }) {
           </table>
         </div>
       </Panel>
+      <Lengths m={m} />
+      <Hosts m={m} />
     </>
   );
 }
@@ -246,6 +261,7 @@ function Timing({ m }) {
   const PH = [['before', tx(lang, 'Before', 'पहले')], ['day', tx(lang, 'On the day', 'उस दिन')], ['after', tx(lang, 'After', 'बाद में')]];
   return (
     <>
+      <Pools m={m} />
       <div className="grid g2">
         <Panel title={tx(lang, 'How fast each channel reacts to big stories', 'बड़ी खबरों पर कौन कितनी जल्दी')}
           sub={tx(lang, `${tm.n_stories} big stories covered by 3+ channels (found from titles). Median hours from the first channel’s video to each channel’s first video, and the share of stories it covered within 3 hours.`,
@@ -273,6 +289,7 @@ function Timing({ m }) {
           <div className="sx-sub" style={{ marginTop: 8 }}>{tx(lang, 'Story videos all score above 1.00 because big stories draw more views; compare the buckets with each other.', 'बड़ी खबरें ज़्यादा व्यूज़ लाती हैं, इसलिए सभी 1.00 से ऊपर; समय-खंडों की आपस में तुलना करें।')}</div>
         </Panel>
       </div>
+      <LagByType m={m} BL={BL} />
       <Panel title={tx(lang, 'Festivals and scheduled events: before, on the day, after', 'त्योहार और तय कार्यक्रम: पहले, उस दिन, बाद में')}
         sub={tx(lang, 'Videos whose title names the event. "The day" is the day with the most such videos. Lift for all channels, and for Aaj Tak in brackets with its number of videos.', 'जिन वीडियो के शीर्षक में कार्यक्रम का नाम है। "उस दिन" = सबसे ज़्यादा ऐसे वीडियो वाला दिन। सभी चैनलों की लिफ़्ट, और कोष्ठक में आज तक की लिफ़्ट व वीडियो।')}>
         <div className="table-wrap" style={{ maxHeight: 'none' }}>
@@ -320,6 +337,7 @@ function Strategy({ m }) {
             <p className="st-now">{L(g.now)}</p><p className="st-do"><b>{tx(lang, 'Do:', 'करें:')}</b> {L(g.do)}</p>
           </button>))}</div>
       </Panel>
+      <Measures m={m} />
       <Panel title={tx(lang, `${P}: SWOT`, `${P}: SWOT`)} sub={tx(lang, 'Each point comes with its numbers. Click one for the videos behind it.', 'हर बिंदु अपने आँकड़ों के साथ। उसके पीछे के वीडियो के लिए क्लिक करें।')}>
         <div className="swot">{Q.map(([q, label, c]) => (
           <div key={q} className="swot-q" style={{ '--qc': c }}><h3>{label}</h3>
@@ -328,7 +346,7 @@ function Strategy({ m }) {
       </Panel>
       <div className="grid g2">
         <Panel title={tx(lang, 'What to stop or move', 'क्या रोकें या कहीं और ले जाएँ')} sub={tx(lang, 'Volume without return: many videos, well below our normal.', 'बिना फ़ायदे की मात्रा: बहुत वीडियो, हमारे सामान्य से काफ़ी नीचे।')}>
-          {st.stop.length ? st.stop.map((it, i) => <button key={i} className="swot-i stop" onClick={() => open(it)}><b>{L(it.t)}</b><span>{L(it.e)}</span></button>) : <p className="muted">–</p>}
+          {st.stop.length ? st.stop.map((it, i) => <button key={i} className="swot-i stop" onClick={() => open(it)}><b>{L(it.t)}</b><span>{L(it.e)}</span>{it.do && <em className="st-act">→ {L(it.do)}</em>}</button>) : <p className="muted">–</p>}
         </Panel>
         <Panel title={tx(lang, 'Timing rules', 'समय के नियम')}>
           <ul className="takeaways">{st.rules.map((r, i) => <li key={i}>{L(r)}</li>)}</ul>
@@ -343,7 +361,7 @@ function Strategy({ m }) {
 }
 
 /* ---------------- method ---------------- */
-function Method() {
+function Method({ m }) {
   const { lang } = useLang();
   const S = [
     [tx(lang, 'Where the data comes from', 'डेटा कहाँ से'), tx(lang, 'The YouTube content Excel file uploaded on Upload data (for now the Hindi YT Content file): one row per video with channel, title, link, publish time (UTC), length, views, likes, comments and subscribers. Views, likes and comments are lifetime counts on the day the file was made. Every video is also checked once with the official YouTube Data API for its shape (vertical = Short) and how it was published (upload, premiere, live stream).',
@@ -359,5 +377,304 @@ function Method() {
     [tx(lang, 'Read with care', 'ध्यान से पढ़ें'), tx(lang, 'Views are lifetime counts at the time of the file, so videos from the end of the period have had less time. There are no daily snapshots, so "views gained in the month", views after 3 days and how fast views arrive cannot be measured yet. One month, one set of channels (11 Hindi news channels). Very large Shorts can be paid promotion; the data cannot show it. Patterns show what went with better results, not what caused them.',
       'व्यूज़ फ़ाइल बनने तक के हैं, इसलिए अवधि के आख़िरी वीडियो को कम समय मिला। रोज़ के स्नैपशॉट नहीं, इसलिए "महीने में मिले व्यूज़", 3 दिन बाद के व्यूज़ और व्यूज़ की रफ़्तार अभी नहीं माप सकते। एक महीना, 11 हिंदी न्यूज़ चैनल। बहुत बड़े शॉर्ट्स पेड प्रमोशन हो सकते हैं। पैटर्न बताते हैं कि बेहतर नतीजों के साथ क्या था, कारण नहीं।')],
   ];
-  return <div className="sx-panel method">{S.map(([h, p]) => <div key={h} className="me-s"><h3>{h}</h3><p>{p}</p></div>)}</div>;
+  return <><div className="sx-panel method">{S.map(([h, p]) => <div key={h} className="me-s"><h3>{h}</h3><p>{p}</p></div>)}</div>{m && !m.empty && m.capture && <Capture m={m} />}</>;
+}
+
+
+/* ---------------- summary: the month in cards ---------------- */
+function Summary({ m, go }) {
+  const { lang } = useLang();
+  const P = m.channel, st = m.strategy, L = x => x[lang === 'hi' ? 1 : 0];
+  const types = m.types.map(t => t[0]);
+  const ourM1 = types.reduce((a, t) => a + (m.typewins[t].rows[P]?.m1 || 0), 0);
+  const leaders = types.map(t => [t, m.typewins[t].leader, m.typewins[t].rows[m.typewins[t].leader]?.m1 || 0]);
+  const pools = m.pools || [], led = pools.filter(x => x.lead === P);
+  const poolLead = Object.entries(pools.reduce((o, x) => ({ ...o, [x.lead]: (o[x.lead] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0];
+  const sp = m.timing.speed, me = sp.find(x => x.ch === P), meR = me ? sp.indexOf(me) + 1 : null;
+  const first = m.timing.all['0-3h']?.lift;
+  const big = m.spikes[0];
+  const sh = m.lengths?.short?.[0];
+  const meas = (m.measures || []).find(x => x.type === 'short');
+  const conc = m.concentration;
+  const best = st.glance.map(g => [g.type, g.do]);
+  const head = tx(lang,
+    `Every big rival wins a different video type. ${P} has ${ourM1} videos above 1 million and led ${led.length} of the ${pools.length} big stories; ${poolLead ? poolLead[0] : ''} led ${poolLead ? poolLead[1] : 0}.`,
+    `हर बड़ा प्रतिद्वंद्वी अलग वीडियो प्रकार में आगे है। ${P} के 10 लाख+ वाले ${ourM1} वीडियो हैं और ${pools.length} बड़ी खबरों में से ${led.length} में आगे रहा; ${poolLead ? poolLead[0] : ''} ${poolLead ? poolLead[1] : 0} में।`);
+  const C = [
+    ['market', tx(lang, 'Who wins each type', 'हर प्रकार में कौन आगे'), leaders.map(([t, c, n]) => `${tname(m, t, lang)}: ${c} (${n})`).join(' · '), tx(lang, `${P}: ${ourM1} videos above 1M in all types`, `${P}: सभी प्रकारों में 10 लाख+ वाले ${ourM1} वीडियो`)],
+    ['timing', tx(lang, 'Big stories', 'बड़ी खबरें'), pools[0] ? tx(lang, `Biggest: ${pools[0].name} (${num(pools[0].views)} views), led by ${pools[0].lead} with ${pools[0].lead_share}%`, `सबसे बड़ी: ${pools[0].name} (${num(pools[0].views)} व्यूज़), ${pools[0].lead} ${pools[0].lead_share}% के साथ आगे`) : '–',
+      tx(lang, `${P} led ${led.length} of ${pools.length}`, `${P} ${pools.length} में से ${led.length} में आगे`)],
+    ['timing', tx(lang, 'Speed on breaking news', 'ब्रेकिंग न्यूज़ पर रफ़्तार'), me ? tx(lang, `${P}: first video ${me.lag} h after the first channel; within 3 h on ${me.w3}% of stories`, `${P}: पहले चैनल के ${me.lag} घंटे बाद पहला वीडियो; ${me.w3}% खबरों पर 3 घंटे में`) : '–',
+      me ? tx(lang, `#${meR} of ${sp.length}${first ? ` · first 3 h run at ${first} of normal` : ''}`, `${sp.length} में #${meR}${first ? ` · पहले 3 घंटे सामान्य के ${first} पर` : ''}`) : ''],
+    ['market', tx(lang, 'The biggest day', 'सबसे बड़ा दिन'), big ? tx(lang, `${dayLabel(big.day, lang)}: ${num(big.total)} views, ${big.x_typical}× a typical day`, `${dayLabel(big.day, lang)}: ${num(big.total)} व्यूज़, आम दिन का ${big.x_typical}×`) : '–',
+      big ? tx(lang, `Driven by ${big.topics.slice(0, 2).map(t => topicName(m, t.k, lang)).join(', ')}`, `${big.topics.slice(0, 2).map(t => topicName(m, t.k, lang)).join(', ')} से`) : ''],
+    ['market', tx(lang, 'Hits do the work', 'हिट ही काम करते हैं'), tx(lang, `The top 1% of videos bring ${conc.__all__.top1.toFixed(0)}% of all views; the bottom half ${conc.__all__.bot50.toFixed(0)}%`, `टॉप 1% वीडियो कुल व्यूज़ का ${conc.__all__.top1.toFixed(0)}% लाते हैं; नीचे के आधे ${conc.__all__.bot50.toFixed(0)}%`),
+      conc[P] ? tx(lang, `${P}: top 1% = ${conc[P].top1.toFixed(0)}%`, `${P}: टॉप 1% = ${conc[P].top1.toFixed(0)}%`) : ''],
+    ['content', tx(lang, 'Short Shorts win', 'छोटे शॉर्ट्स जीतते हैं'), sh ? tx(lang, `Shorts of 15 s or less are ${sh.share_n}% of Shorts and bring ${sh.share_v}% of Shorts views`, `15 सेकंड या कम के शॉर्ट्स कुल शॉर्ट्स का ${sh.share_n}% और व्यूज़ का ${sh.share_v}% हैं`) : '–',
+      sh ? tx(lang, `typical ${num(sh.med)} views`, `आम ${num(sh.med)} व्यूज़`) : ''],
+    ['strategy', tx(lang, 'The measure to watch', 'देखने वाला पैमाना'), meas ? tx(lang, `Shorts above 100K: ${P} ${meas.ours}%, ${meas.best} ${meas.best_v}%, market ${meas.market}%`, `1 लाख+ शॉर्ट्स: ${P} ${meas.ours}%, ${meas.best} ${meas.best_v}%, बाज़ार ${meas.market}%`) : '–',
+      meas ? tx(lang, `#${meas.rank} of ${meas.of}`, `${meas.of} में #${meas.rank}`) : ''],
+    ['timing', tx(lang, 'When to post', 'कब पोस्ट करें'), st.rules[0] ? L(st.rules[0]) : '–', st.rules[1] ? L(st.rules[1]) : ''],
+  ];
+  return (
+    <>
+      <div className="sm-head"><h2>{head}</h2><p>{tx(lang, 'Click a card for the detail behind it. Every figure can be opened down to the videos.', 'ब्योरे के लिए कार्ड पर क्लिक करें। हर आँकड़ा वीडियो तक खोला जा सकता है।')}</p></div>
+      <div className="sm-cards">{C.map(([to, h, line, sub], i) => (
+        <button key={i} className="sm-card" onClick={() => go(to)}><span className="sm-k">{h}</span><b>{line}</b><em>{sub}</em><span className="sm-go">{tx(lang, 'Open', 'खोलें')} →</span></button>))}</div>
+      <Panel title={tx(lang, `What ${P} should do in each type`, `हर प्रकार में ${P} को क्या करना चाहिए`)}>
+        <div className="sm-do">{best.map(([t, d]) => <div key={t} style={{ '--tc': TCOL[t] }}><span className="st-type">{tname(m, t, lang)}</span><p>{L(d)}</p></div>)}</div>
+        <button className="sx-link" onClick={() => go('strategy')}>{tx(lang, 'Full strategy, SWOT and first steps →', 'पूरी रणनीति, SWOT और पहले कदम →')}</button>
+      </Panel>
+    </>
+  );
+}
+
+/* ---------------- market additions ---------------- */
+function League({ m }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const P = m.channel;
+  const [k, setK] = useState('views');
+  const C = [['n', tx(lang, 'Videos', 'वीडियो'), num], ['views', tx(lang, 'Views', 'व्यूज़'), num], ['med', tx(lang, 'Typical views', 'आम व्यूज़'), num],
+    ['vpu', tx(lang, 'Views per video', 'प्रति वीडियो व्यूज़'), num], ['m1', tx(lang, '1M+ videos', '10 लाख+ वीडियो'), v => v], ['p100k', tx(lang, '100K+ share', '1 लाख+ हिस्सा'), v => `${v}%`],
+    ['top10v', tx(lang, 'From top 10 videos', 'टॉप 10 वीडियो से'), v => `${v}%`], ['lpk', tx(lang, 'Likes / 1,000 views', 'लाइक / 1,000 व्यूज़'), v => v], ['cpk', tx(lang, 'Comments / 1,000 views', 'कमेंट / 1,000 व्यूज़'), v => v],
+    ['subs', tx(lang, 'Subscribers', 'सब्सक्राइबर'), num]];
+  const rows = [...m.league].sort((a, b) => (b[k] ?? -1) - (a[k] ?? -1));
+  const best = Object.fromEntries(C.map(([c]) => [c, Math.max(...m.league.map(r => r[c] ?? -1))]));
+  return (
+    <Panel title={tx(lang, 'Channel league: totals and typical performance rank channels differently', 'चैनल लीग: कुल और आम प्रदर्शन चैनलों को अलग क्रम देते हैं')}
+      sub={tx(lang, 'Click a column title to sort; greatest in green. Typical views = the middle video. "From top 10 videos" = part of a channel’s views from its ten biggest videos. Click a channel for its videos.',
+        'क्रम के लिए कॉलम शीर्षक पर क्लिक करें; सबसे ज़्यादा हरा। आम व्यूज़ = बीच वाला वीडियो। "टॉप 10 वीडियो से" = चैनल के व्यूज़ में उसके दस सबसे बड़े वीडियो का हिस्सा। वीडियो के लिए चैनल पर क्लिक करें।')}
+      csv={['channel league', [{ k: 'ch', label: 'Channel', num: false }, ...C.map(([c, l]) => ({ k: c, label: l }))], rows]}>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="ct">
+          <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{C.map(([c, l]) => <th key={c} className={'n sortable' + (k === c ? ' on' : '')} onClick={() => setK(c)}>{l}{k === c ? ' ↓' : ''}</th>)}</tr></thead>
+          <tbody>{rows.map(r => (
+            <tr key={r.ch} className={r.ch === P ? 'ours' : ''}><td className="ct-n pickc" onClick={() => drill({ channel: r.ch, title: r.ch })}><b>{r.ch}</b></td>
+              {C.map(([c, , f]) => <td key={c} className={'n' + (r[c] === best[c] ? ' top-c' : '')}>{r[c] === null || r[c] === undefined ? '–' : f(r[c])}</td>)}</tr>))}</tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+function Mix({ m }) {
+  const { lang } = useLang();
+  const P = m.channel, types = m.types.map(t => t[0]);
+  const [k, setK] = useState('views');
+  const chans = [P, ...m.channels.filter(c => c !== P)];
+  const tot = c => types.reduce((a, t) => a + m.mix[c][t][k], 0) || 1;
+  return (
+    <Panel title={tx(lang, 'Video type mix: where each channel’s videos and views come from', 'वीडियो प्रकार का मेल: हर चैनल के वीडियो और व्यूज़ कहाँ से')}
+      right={<div className="sx-switch">{[['views', tx(lang, 'Views', 'व्यूज़')], ['n', tx(lang, 'Videos', 'वीडियो')]].map(([x, l]) => <button key={x} aria-pressed={k === x} onClick={() => setK(x)}>{l}</button>)}</div>}
+      csv={['video type mix', [{ k: 'ch', label: 'Channel', num: false }, ...types.map(t => ({ k: t, label: `${tname(m, t, 'en')} %` }))], chans.map(c => ({ ch: c, ...Object.fromEntries(types.map(t => [t, +(m.mix[c][t][k] / tot(c) * 100).toFixed(1)])) }))]}>
+      <Key items={types.map(t => [TCOL[t], tname(m, t, lang)])} />
+      <div className="mx">{chans.map(c => (
+        <div key={c} className={'mx-r' + (c === P ? ' ours' : '')}><span className="mx-n">{c}</span>
+          <div className="mx-bar">{types.map(t => { const v = m.mix[c][t][k] / tot(c) * 100; return v > 0 && <i key={t} style={{ width: `${v}%`, background: TCOL[t] }} title={`${tname(m, t, lang)}: ${v.toFixed(1)}%`}>{v >= 8 ? `${v.toFixed(0)}%` : ''}</i>; })}</div></div>))}</div>
+    </Panel>
+  );
+}
+
+function BigVideos({ m }) {
+  const { lang } = useLang();
+  const P = m.channel;
+  const List = ({ rows }) => <ol className="bv">{rows.map(v => (
+    <li key={v.url}><a href={v.url} target="_blank" rel="noopener noreferrer">{v.title}</a>
+      <div className="vp-meta"><b className={v.channel === P ? 'us' : ''}>{v.channel}</b><span style={{ color: TCOL[v.type] }}>{tname(m, v.type, lang)}</span><span>{dayLabel(v.day, lang)}</span><span><b>{num(v.views)}</b> {tx(lang, 'views', 'व्यूज़')}</span></div></li>))}</ol>;
+  return (
+    <div className="grid g2">
+      <Panel title={tx(lang, 'Biggest videos of the period', 'अवधि के सबसे बड़े वीडियो')} sub={tx(lang, 'Very large Shorts can come from paid promotion; this data cannot show it.', 'बहुत बड़े शॉर्ट्स पेड प्रमोशन से हो सकते हैं; यह डेटा नहीं दिखा सकता।')}
+        csv={['biggest videos', [{ k: 'channel', label: 'Channel', num: false }, { k: 'title', label: 'Title', num: false }, { k: 'type', label: 'Type', num: false }, { k: 'day', label: 'Day', num: false }, { k: 'views', label: 'Views' }, { k: 'url', label: 'Link', num: false }], m.top_videos]}>
+        <List rows={m.top_videos} /></Panel>
+      <Panel title={tx(lang, 'Biggest live streams', 'सबसे बड़ी लाइव स्ट्रीम')} sub={tx(lang, 'Live streams started in the period, by views so far.', 'अवधि में शुरू हुई लाइव स्ट्रीम, अब तक के व्यूज़ से।')}
+        csv={['biggest live streams', [{ k: 'channel', label: 'Channel', num: false }, { k: 'title', label: 'Title', num: false }, { k: 'day', label: 'Day', num: false }, { k: 'views', label: 'Views' }, { k: 'url', label: 'Link', num: false }], m.top_live]}>
+        <List rows={m.top_live} /></Panel>
+    </div>
+  );
+}
+
+/* ---------------- content additions ---------------- */
+function Lengths({ m }) {
+  const { lang } = useLang();
+  const P = m.channel;
+  const G = [['short', tx(lang, 'Shorts, by length', 'शॉर्ट्स, लंबाई के हिसाब से'), TCOL.short], ['regular', tx(lang, 'Regular videos, by length', 'सामान्य वीडियो, लंबाई के हिसाब से'), TCOL.regular],
+    ['livepre', tx(lang, 'Live and premieres, by length', 'लाइव और प्रीमियर, लंबाई के हिसाब से'), TCOL.live]];
+  return (
+    <Panel title={tx(lang, 'How long should a video be', 'वीडियो कितना लंबा हो')}
+      sub={tx(lang, 'For each length band: share of uploads (grey) against share of views (colour), and the typical views of a video, all channels and ours. Views above uploads means the band earns more than its share.',
+        'हर लंबाई के लिए: अपलोड में हिस्सा (ग्रे) बनाम व्यूज़ में हिस्सा (रंग), और वीडियो के आम व्यूज़, सभी चैनल और हमारे। व्यूज़ अपलोड से ज़्यादा = हिस्से से ज़्यादा कमाई।')}>
+      <div className="ln3">{G.map(([g, title, c]) => (
+        <div key={g}><h3>{title}</h3>
+          <table className="ct ln-t"><thead><tr><th>{tx(lang, 'Length', 'लंबाई')}</th><th>{tx(lang, 'Uploads / views', 'अपलोड / व्यूज़')}</th><th className="n">{tx(lang, 'Typical', 'आम')}</th><th className="n">{P}</th></tr></thead>
+            <tbody>{(m.lengths?.[g] || []).map(b => (
+              <tr key={b.b}><td>{b.b}</td>
+                <td><div className="ln-b"><i style={{ width: `${b.share_n}%` }} /><span>{b.share_n}%</span></div><div className="ln-b v"><i style={{ width: `${b.share_v}%`, background: c }} /><span>{b.share_v}%</span></div></td>
+                <td className="n">{num(b.med)}</td><td className="n">{b.ours_med === null ? <span className="muted">–</span> : num(b.ours_med)}</td></tr>))}</tbody></table>
+        </div>))}</div>
+    </Panel>
+  );
+}
+
+function Hosts({ m }) {
+  const { lang } = useLang();
+  const P = m.channel;
+  const rows = Object.entries(m.hosts || {}).map(([ch, h]) => ({ ch, ...h })).sort((a, b) => b.share - a.share);
+  return (
+    <Panel title={tx(lang, 'Anchor- and show-led Shorts', 'एंकर और शो वाले शॉर्ट्स')}
+      sub={tx(lang, 'Shorts whose title names an anchor or a show (a series the audience recognises). Share of the channel’s Shorts, and their lift against the channel’s normal Short.',
+        'वे शॉर्ट्स जिनके शीर्षक में एंकर या शो का नाम है (दर्शक पहचानते हैं)। चैनल के शॉर्ट्स में हिस्सा, और चैनल के सामान्य शॉर्ट के मुकाबले लिफ़्ट।')}
+      csv={['anchor-led shorts', [{ k: 'ch', label: 'Channel', num: false }, { k: 'host_n', label: 'Anchor/show Shorts' }, { k: 'share', label: 'Share of Shorts %' }, { k: 'lift', label: 'Lift' }, { k: 'views', label: 'Views' }], rows]}>
+      <table className="ct"><thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th><th className="n">{tx(lang, 'Anchor/show Shorts', 'एंकर/शो शॉर्ट्स')}</th><th className="n">{tx(lang, 'Share of its Shorts', 'शॉर्ट्स में हिस्सा')}</th><th className="n">{tx(lang, 'Lift', 'लिफ़्ट')}</th><th className="n">{tx(lang, 'Views', 'व्यूज़')}</th></tr></thead>
+        <tbody>{rows.map(r => <tr key={r.ch} className={r.ch === P ? 'ours' : ''}><td className="ct-n"><b>{r.ch}</b></td><td className="n">{num(r.host_n)}</td>
+          <td className="n"><span className="in-bar"><i style={{ width: `${r.share}%`, background: TCOL.short }} /></span>{r.share}%</td><td className={'n ' + liftCls(r.lift)}>{r.lift === null ? <span className="muted small">{tx(lang, 'few', 'कम')}</span> : LIFT(r.lift)}</td><td className="n">{num(r.views)}</td></tr>)}</tbody></table>
+    </Panel>
+  );
+}
+
+/* ---------------- timing additions ---------------- */
+function Pools({ m }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const P = m.channel, L = x => x[lang === 'hi' ? 1 : 0];
+  const pools = m.pools || [];
+  const COLS = ['#111', '#3E6FA8', '#C08A2E', '#2F9A7E', '#8A5FA8', '#0EA5E9', '#9333EA', '#65A30D', '#DB2777', '#78716C', '#F59E0B'];
+  const colOf = Object.fromEntries([P, ...m.channels.filter(c => c !== P)].map((c, i) => [c, c === P ? '#CB0F22' : COLS[(i - 1) % COLS.length]]));
+  if (!pools.length) return null;
+  const led = pools.filter(x => x.lead === P).length;
+  return (
+    <Panel title={tx(lang, `The big stories of the period: who owned each, and where ${P} stood`, `अवधि की बड़ी खबरें: किसकी रहीं, और ${P} कहाँ था`)}
+      sub={tx(lang, `${P} led ${led} of the ${pools.length} biggest stories. A story is a word that 40+ videos from 4+ channels used, mostly within one week (Hindi and English spellings merged). The bar shows each channel’s share of the story’s views; click a story for all its videos.`,
+        `${P} ${pools.length} सबसे बड़ी खबरों में से ${led} में आगे। खबर = वह शब्द जो 4+ चैनलों के 40+ वीडियो में, ज़्यादातर एक हफ़्ते में आया (हिंदी और अंग्रेज़ी वर्तनी जोड़ी गई)। बार हर चैनल का खबर के व्यूज़ में हिस्सा दिखाता है; सभी वीडियो के लिए खबर पर क्लिक करें।`)}
+      csv={['story pools', [{ k: 'name', label: 'Story words', num: false }, { k: 'title', label: 'Biggest video', num: false }, { k: 'views', label: 'Views' }, { k: 'videos', label: 'Videos' }, { k: 'channels', label: 'Channels' }, { k: 'peak', label: 'Peak day', num: false }, { k: 'lead', label: 'Leader', num: false }, { k: 'lead_share', label: 'Leader share %' }, { k: 'ours_rank', label: 'Our rank' }, { k: 'ours_share', label: 'Our share %' }, { k: 'ours_n', label: 'Our videos' }], pools]}>
+      <div className="pl">{pools.map((x, i) => (
+        <button key={i} className="pl-r" onClick={() => drill({ ids: x.ids.join(','), title: tx(lang, `Story: ${x.name}`, `खबर: ${x.name}`), extra: `${num(x.videos)} ${tx(lang, 'videos', 'वीडियो')}` })}>
+          <div className="pl-h"><span className="pl-i">{i + 1}</span><b className="pl-n">{x.name}</b><span className="pl-v">{num(x.views)} {tx(lang, 'views', 'व्यूज़')} · {num(x.videos)} {tx(lang, 'videos', 'वीडियो')} · {tx(lang, 'peak', 'शिखर')} {dayLabel(x.peak, lang)}</span>
+            <span className={'pl-us' + (x.lead === P ? ' up' : !x.ours_n ? ' down' : '')}>{x.lead === P ? tx(lang, `${P} led`, `${P} आगे`) : x.ours_n ? `${P} #${x.ours_rank} · ${x.ours_share}%` : tx(lang, 'missed', 'छूटी')}</span></div>
+          <div className="pl-t">{x.title}</div>
+          <div className="pl-bar">{x.share.map(c => c.pct >= 0.5 && <i key={c.ch} style={{ width: `${c.pct}%`, background: colOf[c.ch], opacity: c.ch === P ? 1 : 0.75 }} title={`${c.ch}: ${c.pct}% · ${c.n} videos`}>{c.pct >= 9 ? c.ch.split(' ')[0] : ''}</i>)}</div>
+          <div className="pl-note">{L(x.note)}</div>
+        </button>))}</div>
+      <div className="sx-sub">{tx(lang, 'Story pools are counted from title words, so they are approximate.', 'खबरें शीर्षक के शब्दों से गिनी गई हैं, इसलिए अनुमानित हैं।')}</div>
+    </Panel>
+  );
+}
+
+function LagByType({ m, BL }) {
+  const { lang } = useLang();
+  const P = m.channel, tm = m.timing, types = m.types.map(t => t[0]);
+  const cell = c => (!c || !c.n ? <span className="muted">–</span> : <><b className={liftCls(c.lift)}>{LIFT(c.lift)}</b> <small className={c.n < 20 ? 'lt-small' : 'muted'}>({c.n}{c.n < 20 ? tx(lang, ', small', ', कम') : ''})</small></>);
+  return (
+    <Panel title={tx(lang, 'Lift by time since the story broke, by video type', 'खबर आने के बाद समय के हिसाब से लिफ़्ट, वीडियो प्रकार के अनुसार')}
+      sub={tx(lang, 'Lift, with the number of videos in brackets; fewer than 20 videos is marked small. Each type first for all channels, then for us.', 'लिफ़्ट, कोष्ठक में वीडियो; 20 से कम वीडियो "कम" लिखा है। हर प्रकार पहले सभी चैनलों के लिए, फिर हमारे लिए।')}>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="ct"><thead><tr><th>{tx(lang, 'Type', 'प्रकार')}</th>{tm.buckets.map(b => <th key={b} className="n">{BL[b]}</th>)}</tr></thead>
+          <tbody>{types.flatMap(t => [
+            <tr key={t}><td className="ct-n"><b style={{ color: TCOL[t] }}>{tname(m, t, lang)}</b> <span className="muted small">{tx(lang, 'all channels', 'सभी चैनल')}</span></td>{tm.buckets.map(b => <td key={b} className="n">{cell(tm.by_type?.[t]?.[b])}</td>)}</tr>,
+            <tr key={t + 'o'} className="ours"><td className="ct-n">↳ {P}</td>{tm.buckets.map(b => <td key={b} className="n">{cell(tm.by_type_ours?.[t]?.[b])}</td>)}</tr>])}</tbody></table>
+      </div>
+    </Panel>
+  );
+}
+
+/* ---------------- strategy additions ---------------- */
+function Measures({ m }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const P = m.channel, L = x => x[lang === 'hi' ? 1 : 0];
+  const f = (x, u) => (x === null || x === undefined ? '–' : u === '%' ? `${x}%` : num(x));
+  return (
+    <Panel title={tx(lang, 'The measure to manage for each type', 'हर प्रकार के लिए संभालने वाला पैमाना')}
+      sub={tx(lang, 'Each video type is its own product with its own measure: ours, the best rival’s and the market’s (the middle rival). Click a row for our videos in that type.', 'हर वीडियो प्रकार अलग प्रोडक्ट है, अपने पैमाने के साथ: हमारा, सबसे अच्छे प्रतिद्वंद्वी का और बाज़ार का (बीच वाला प्रतिद्वंद्वी)। उस प्रकार के हमारे वीडियो के लिए पंक्ति पर क्लिक करें।')}>
+      <table className="ct"><thead><tr><th>{tx(lang, 'Type', 'प्रकार')}</th><th>{tx(lang, 'Measure', 'पैमाना')}</th><th className="n">{P}</th><th className="n">{tx(lang, 'Best rival', 'सबसे अच्छा प्रतिद्वंद्वी')}</th><th className="n">{tx(lang, 'Market', 'बाज़ार')}</th><th className="n">{tx(lang, 'Our place', 'हमारी जगह')}</th></tr></thead>
+        <tbody>{(m.measures || []).map(x => (
+          <tr key={x.type} className="pickc" onClick={() => drill({ channel: P, ...TFILT[x.type], title: `${P} · ${tname(m, x.type, lang)}` })}>
+            <td className="ct-n"><b style={{ color: TCOL[x.type] }}>{tname(m, x.type, lang)}</b></td><td>{L(x.name)}</td>
+            <td className={'n ' + (x.ours >= x.market ? 'up' : 'down')}><b>{f(x.ours, x.unit)}</b></td><td className="n">{f(x.best_v, x.unit)} <span className="muted small">{x.best}</span></td>
+            <td className="n">{f(x.market, x.unit)}</td><td className="n">{x.rank} / {x.of}</td></tr>))}</tbody></table>
+    </Panel>
+  );
+}
+
+/* ---------------- method addition: is the data complete? ---------------- */
+function Capture({ m }) {
+  const { lang } = useLang();
+  const cap = m.capture;
+  const max = Math.max(1, ...cap.rows.flatMap(r => r.counts));
+  return (
+    <Panel title={tx(lang, 'Data check: videos captured per channel per day', 'डेटा जाँच: हर चैनल के हर दिन के वीडियो')}
+      sub={tx(lang, 'Darker = more videos. A red box is a day with less than half the channel’s usual count: possibly missing data (or a partial last day), so read those days with care.',
+        'गहरा = ज़्यादा वीडियो। लाल बॉक्स वह दिन है जिसमें चैनल की सामान्य गिनती के आधे से कम वीडियो हैं: शायद डेटा छूटा (या आख़िरी दिन अधूरा), उन दिनों को ध्यान से पढ़ें।')}>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="cap"><thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{cap.days.map(d => <th key={d}>{new Date(d + 'T00:00:00Z').getUTCDate()}</th>)}<th className="n">{tx(lang, 'Usual', 'सामान्य')}</th></tr></thead>
+          <tbody>{cap.rows.map(r => <tr key={r.ch}><td className="ct-n">{r.ch}</td>{r.counts.map((c, i) => (
+            <td key={i} className={r.low.includes(cap.days[i]) ? 'low' : ''} style={{ background: `rgba(62,111,168,${0.08 + 0.8 * c / max})`, color: c / max > 0.55 ? '#fff' : '#111' }} title={`${cap.days[i]}: ${c}`}>{c}</td>))}
+            <td className="n">{r.med}</td></tr>)}</tbody></table>
+      </div>
+    </Panel>
+  );
+}
+
+/* ---------------- dashboard block: SWOT at a glance ---------------- */
+export function DashSwot({ range, P, open }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const [m, setM] = useState(null);
+  useEffect(() => { api(`/api/yt/market?start=${range[0]}&end=${range[1]}&channel=${encodeURIComponent(P)}`).then(setM).catch(() => setM({ empty: true })); }, [range, P]);
+  const L = x => x[lang === 'hi' ? 1 : 0];
+  const Q = [['S', tx(lang, 'Strengths', 'ताकत'), '#0F7B3F'], ['W', tx(lang, 'Weaknesses', 'कमज़ोरियाँ'), '#C2410C'], ['O', tx(lang, 'Opportunities', 'अवसर'), '#3E6FA8'], ['T', tx(lang, 'Threats', 'ख़तरे'), '#CB0F22']];
+  return (
+    <section className="sx-panel">
+      <header className="sx-h"><h2>{tx(lang, `${P} · SWOT at a glance`, `${P} · SWOT एक नज़र में`)}</h2>
+        <button className="sx-link" onClick={() => open('insights', 'strategy')}>{tx(lang, 'Full strategy →', 'पूरी रणनीति →')}</button></header>
+      <div className="sx-sub" style={{ marginBottom: 10 }}>{tx(lang, 'Worked out from this period’s numbers by rules (no outside AI). Click a point for the videos behind it.', 'इस अवधि के आँकड़ों से नियमों द्वारा (कोई बाहरी AI नहीं)। पीछे के वीडियो के लिए किसी बिंदु पर क्लिक करें।')}</div>
+      {!m ? <div className="loading">{tx(lang, 'Working it out… (up to a minute the first time)', 'गणना हो रही है… (पहली बार एक मिनट तक)')}</div> : m.empty ? null : (
+        <div className="swot sw-d">{Q.map(([q, label, c]) => (
+          <div key={q} className="swot-q" style={{ '--qc': c }}><h3>{label}</h3>
+            {m.strategy.swot[q].slice(0, 3).map((it, i) => <button key={i} className="swot-i" onClick={() => drill({ channel: P, ...TFILT[it.type], ...(it.k ? { topic: it.k } : {}), title: `${P} · ${L(it.t)}` })}><b>{L(it.t)}</b><span>{L(it.e)}</span></button>)}
+            {!m.strategy.swot[q].length && <p className="muted small">–</p>}
+          </div>))}</div>)}
+    </section>
+  );
+}
+
+
+/* Who wins each video type, as a chart: one panel per type, channels ranked by the chosen measure. */
+function TypeWins({ m }) {
+  const { lang } = useLang();
+  const drill = useDrill();
+  const P = m.channel, types = m.types.map(t => t[0]);
+  const [k, setK] = useState('views');
+  const MS = [['views', tx(lang, 'Views', 'व्यूज़'), num], ['m1', tx(lang, 'Videos above 1M', '10 लाख+ वीडियो'), v => v],
+    ['med', tx(lang, 'Typical views', 'आम व्यूज़'), num], ['p100k', tx(lang, 'Share above 100K', '1 लाख+ हिस्सा'), v => `${(v || 0).toFixed(1)}%`],
+    ['n', tx(lang, 'Videos', 'वीडियो'), num]];
+  const [, kl, f] = MS.find(x => x[0] === k);
+  return (
+    <>
+      <div className="sx-switch tw-ms">{MS.map(([x, l]) => <button key={x} aria-pressed={k === x} onClick={() => setK(x)}>{l}</button>)}</div>
+      <div className="tw4">{types.map(t => {
+        const rows = Object.entries(m.typewins[t].rows).map(([c, r]) => ({ c, r, v: r[k] || 0 })).sort((a, b) => b.v - a.v);
+        const max = Math.max(1e-9, ...rows.map(x => x.v));
+        const tot = rows.reduce((a, x) => a + (x.r.views || 0), 0) || 1;
+        const lead = m.typewins[t].leader;
+        return (
+          <div key={t} className="tw" style={{ '--tc': TCOL[t] }}>
+            <div className="tw-h"><b>{tname(m, t, lang)}</b><span>{tx(lang, `${num(tot)} views in all`, `कुल ${num(tot)} व्यूज़`)}</span></div>
+            <div className="tw-lead">{tx(lang, `Leader (most 1M+ videos): ${lead}`, `अगुआ (सबसे ज़्यादा 10 लाख+ वीडियो): ${lead}`)}</div>
+            {rows.map(({ c, r, v }, i) => (
+              <button key={c} className={'tw-r' + (c === P ? ' us' : '')} onClick={() => drill({ channel: c, ...TFILT[t], title: `${c} · ${tname(m, t, lang)}`, ...(k === 'views' ? { metric: 'v' } : k === 'n' ? { metric: 'n' } : {}) })}
+                title={`${c} · ${tname(m, t, lang)}: ${num(r.views)} ${tx(lang, 'views', 'व्यूज़')} · ${r.m1} × 1M+ · ${(r.p100k || 0).toFixed(1)}% 100K+ · ${num(r.n)} ${tx(lang, 'videos', 'वीडियो')} · ${tx(lang, 'typical', 'आम')} ${num(r.med)}`}>
+                <span className="tw-i">{i + 1}</span>
+                <span className="tw-n">{c === lead ? '★ ' : ''}{c}</span>
+                <span className="tw-b"><i style={{ width: `${v / max * 100}%` }} /></span>
+                <b className="tw-v">{f(v)}</b>
+                {k === 'views' && <span className="tw-s">{(r.views / tot * 100).toFixed(0)}%</span>}
+              </button>))}
+          </div>);
+      })}</div>
+      <div className="sx-sub" style={{ marginTop: 8 }}>{tx(lang,
+        `${kl} of each channel in each video type, ranked. ${k === 'views' ? 'The % is the channel’s share of all views in that type. ' : ''}★ = the type’s leader (most videos above 1 million). Red = ${P}. Hover a bar for all its numbers; click it for the videos.`,
+        `हर वीडियो प्रकार में हर चैनल के ${kl}, क्रम से। ${k === 'views' ? '% = उस प्रकार के कुल व्यूज़ में चैनल का हिस्सा। ' : ''}★ = प्रकार का अगुआ (सबसे ज़्यादा 10 लाख+ वीडियो)। लाल = ${P}। सभी आँकड़ों के लिए बार पर माउस ले जाएँ; वीडियो के लिए क्लिक करें।`)}</div>
+    </>
+  );
 }

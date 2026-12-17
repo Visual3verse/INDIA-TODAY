@@ -214,6 +214,17 @@ export function DashTypes({ d, Ms, open }) {
     ['live', tx(lang, 'Live', 'लाइव'), '#C08A2E', { kind: 'stream,nosave,live_now,upcoming' },
       [['saved', tx(lang, 'kept as video', 'वीडियो के रूप में रखे'), { kind: 'stream' }], ['nosave', tx(lang, 'not saved', 'सेव नहीं'), { kind: 'nosave' }], ['now', tx(lang, 'live now', 'अभी लाइव'), { kind: 'live_now,upcoming' }]]],
   ];
+  const EXPLAIN = {
+    posts: tx(lang, 'Every video the channel posted in the period: Shorts + Long form + Live.', 'अवधि में चैनल का हर वीडियो: शॉर्ट्स + लंबे वीडियो + लाइव।'),
+    short: tx(lang, 'Vertical videos (taller than wide), checked with YouTube. Usually under a minute.', 'वर्टिकल वीडियो (चौड़ाई से ज़्यादा ऊँचे), YouTube से जाँचे। आमतौर पर एक मिनट से कम।'),
+    long: tx(lang, 'Horizontal videos that were not live streams: normal uploads + premieres.', 'हॉरिज़ॉन्टल वीडियो जो लाइव स्ट्रीम नहीं थे: सामान्य अपलोड + प्रीमियर।'),
+    upload: tx(lang, 'Recorded and uploaded the usual way; viewers can watch at once.', 'रिकॉर्ड करके सामान्य तरीके से अपलोड; दर्शक तुरंत देख सकते हैं।'),
+    premiere: tx(lang, 'A recorded video first played at a set time with a countdown and live chat, then kept as a video.', 'रिकॉर्ड किया वीडियो जो तय समय पर काउंटडाउन और लाइव चैट के साथ पहली बार चला, फिर वीडियो के रूप में रहा।'),
+    live: tx(lang, 'Broadcast live on YouTube, whether kept afterwards or not.', 'YouTube पर लाइव प्रसारित, बाद में रखा गया हो या नहीं।'),
+    saved: tx(lang, 'A live stream that stays on the channel as a video after it ends (views keep adding up).', 'लाइव स्ट्रीम जो ख़त्म होने के बाद चैनल पर वीडियो के रूप में रहती है (व्यूज़ जुड़ते रहते हैं)।'),
+    nosave: tx(lang, 'A live stream where only a short piece (under 60 s) was kept after it ended, so most of it cannot be watched again.', 'लाइव स्ट्रीम जिसका ख़त्म होने के बाद सिर्फ़ छोटा हिस्सा (60 सेकंड से कम) रखा गया, ज़्यादातर दोबारा नहीं देखा जा सकता।'),
+    now: tx(lang, 'Still live (e.g. a 24×7 stream) or scheduled to go live when the data was checked.', 'जाँच के समय अभी भी लाइव (जैसे 24×7 स्ट्रीम) या लाइव होने के लिए तय।'),
+  };
   const cols = MAIN.flatMap(([k, label, c, f, parts]) => [[k, label, c, f, false], ...parts.map(([pk, pl, pf]) => [pk, pl, c, pf, true])]);
   const rows = [...names].sort((a, b) => (a === P ? -1 : b === P ? 1 : T[b][by] - T[a][by]));
   const us = T[P];
@@ -242,7 +253,7 @@ export function DashTypes({ d, Ms, open }) {
       <div className="table-wrap" style={{ maxHeight: 'none', marginTop: 12 }}>
         <table className="kd-t dt-t">
           <thead><tr><th>{tx(lang, 'Channel', 'चैनल')}</th>{cols.map(([k, label, c, , sub]) => (
-            <th key={k} className={'n sortable' + (by === k ? ' on' : '') + (sub ? ' sub' : '')} onClick={() => setBy(k)}>{!sub && <i style={{ background: c }} />}{sub ? `↳ ${label}` : label}{by === k ? ' ↓' : ''}</th>))}</tr></thead>
+            <th key={k} className={'n sortable tip' + (by === k ? ' on' : '') + (sub ? ' sub' : '')} data-tip={EXPLAIN[k]} title={EXPLAIN[k]} onClick={() => setBy(k)}>{!sub && <i style={{ background: c }} />}{sub ? `↳ ${label}` : label}{by === k ? ' ↓' : ''}</th>))}</tr></thead>
           <tbody>{rows.map(n => (
             <tr key={n} className={n === P ? 'ours' : ''}><td><b>{n}</b></td>
               {cols.map(([k, label, , f, sub]) => (
@@ -252,6 +263,10 @@ export function DashTypes({ d, Ms, open }) {
               ))}</tr>
           ))}</tbody>
         </table>
+      </div>
+      <div className="dt-explain">
+        <b>{tx(lang, 'What each column means', 'हर कॉलम का मतलब')}</b>
+        <ul>{cols.map(([k, label, c, , sub]) => <li key={k} className={sub ? 'sub' : ''}><i style={{ background: c }} /><b>{sub ? `↳ ${label}` : label}</b>: {EXPLAIN[k]}</li>)}</ul>
       </div>
       <div className="sx-sub" style={{ marginTop: 8 }}>{tx(lang, 'Long form never includes live streams: a live stream kept on the channel as a video is counted under Live. Click any number to see the videos.',
         'लंबे वीडियो में लाइव स्ट्रीम कभी शामिल नहीं: चैनल पर वीडियो के रूप में रखी लाइव स्ट्रीम लाइव में गिनी जाती है। वीडियो देखने के लिए किसी भी नंबर पर क्लिक करें।')}</div>

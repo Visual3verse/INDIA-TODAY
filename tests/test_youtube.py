@@ -40,6 +40,28 @@ def client():
         yield c
 
 
+def test_sub_parts():
+    from app.topics import classify, sub_of
+    for title, topic, sub in [("हत्या करके शव फेंका, पुलिस ने किया गिरफ्तार", "crime", "murder"), ("Virat Kohli century in ODI", "sports", "cricket"),
+                              ("Gold price today सोने का भाव", "business", "prices"), ("दिल्ली में AQI 400 पार, प्रदूषण", "weather", "pollution"),
+                              ("Trump tariff on India", "world", "us")]:
+        tp = classify(title)[0]
+        assert (tp, sub_of(tp, title)) == (topic, sub), title
+    assert sub_of("other", "anything") is None and sub_of("crime", "some crime story") == "other"
+
+
+def test_story_pools():
+    from collections import namedtuple
+    from datetime import date
+    from app.market import story_pools
+    R = namedtuple("R", "id channel title url day views")
+    rows = [R(i, f"C{i % 5}", f"Kulgam attack update {i}", f"u{i}", date(2026, 11, 10 + i % 3), 1000 + i) for i in range(60)]
+    rows += [R(100 + i, f"C{i % 5}", f"Random clip number {i}", f"v{i}", date(2026, 11, 1 + i % 28), 10) for i in range(60)]
+    ps = story_pools(rows, "C0")
+    assert ps and "kulgam" in ps[0]["name"] and ps[0]["videos"] == 60 and ps[0]["channels"] == 5
+    assert abs(sum(c["pct"] for c in ps[0]["share"]) - 100) < 0.5 and ps[0]["ours_n"] == 12
+
+
 def test_topics():
     from app.topics import topic_of
     from app.topics import classify
@@ -166,6 +188,8 @@ def test_upload_and_analysis(client):
     assert sum(r["views"] for r in bd) == 5800 and sum(r["n"] for r in bd) == 3 and bd[0]["k"] == "2026-11-01"
     assert {r["k"]: r["views"] for r in client.get("/api/yt/videos/breakdown?by=channel").json()["rows"]} == {"Aaj Tak": 5800, "ABP News": 2100}
     assert client.get("/api/yt/videos/breakdown?by=nope").status_code == 400
+    d3 = client.get("/api/yt/data").json()
+    assert "subs" in d3 and any(r[0] == "politics" for r in d3["sub_names"])
     p2 = client.get("/api/yt/videos?channel=Aaj Tak&sort=views&offset=1&limit=1").json()
     assert p2["before"]["views"] == 5000 and p2["rows"][0]["views"] == 500       # running total carries across pages
 
@@ -177,6 +201,11 @@ def test_upload_and_analysis(client):
     assert sum(x["total"] for x in mk["daily"]) == 7900 and len(mk["hours"]) == 24 and len(mk["weekdays"]) == 7
     assert set(mk["strategy"]) == {"glance", "swot", "stop", "rules", "steps"}
     assert {g["type"] for g in mk["strategy"]["glance"]} == {"short", "regular", "live"}
+    for k in ("league", "mix", "lengths", "top_videos", "top_live", "pools", "hosts", "measures", "capture"):
+        assert k in mk
+    assert {r["ch"] for r in mk["league"]} == {"Aaj Tak", "ABP News"} and mk["top_videos"][0]["views"] == 5000
+    assert mk["mix"]["Aaj Tak"]["live"]["n"] == 1 and sum(r["counts"][0] for r in mk["capture"]["rows"]) == 2
+    assert all("do" in x for x in mk["strategy"]["stop"])
 
     assert client.post("/api/yt/upload", files={"file": ("x.csv", b"a,b")}).status_code == 400
     client.delete(f"/api/yt/uploads/{ups[0]['id']}")

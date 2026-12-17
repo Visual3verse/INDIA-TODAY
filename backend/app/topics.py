@@ -13,7 +13,7 @@ How a title is read:
 """
 import re
 
-VERSION = 2   # bump to re-sort stored videos after changing the rules
+VERSION = 3   # bump to re-sort stored videos after changing the rules
 
 # ---------- words that say nothing about the story ----------
 NOISE = [
@@ -206,3 +206,116 @@ def classify(title: str) -> tuple[str, str, str | None]:
 
 def topic_of(title: str) -> str:
     return classify(title)[0]
+
+
+# ---------- sub-parts of each category: (key, English, Hindi, words). The part with most matching words wins;
+# ties go to the one listed first; no match is "other" (shown as "Other <category>"). ----------
+SUBS = {
+    "politics": [
+        ("elections", "Elections & campaigns", "चुनाव और प्रचार", "चुनाव|election|मतदान|voting|वोटिंग|मतदाता|voter|नतीजे|counting|मतगणना|exit poll|एग्जिट पोल|सीट|seat|उम्मीदवार|candidate|प्रचार|campaign|रैली|rally|\\bsir\\b|एसआईआर|टिकट|ticket|गठबंधन|alliance"),
+        ("parliament", "Parliament & laws", "संसद और कानून", "संसद|parliament|lok sabha|लोकसभा|rajya sabha|राज्यसभा|विधानसभा|assembly|\\bbill\\b| बिल |सत्र|session|कानून|delimitation|परिसीमन"),
+        ("government", "Government & schemes", "सरकार और योजनाएँ", "सरकार|government|govt|मंत्री|minister|cabinet|मंत्रिमंडल|योजना|scheme|मुख्यमंत्री|प्रधानमंत्री|\\bcm\\b|\\bpm\\b|राज्यपाल|governor"),
+        ("bjp", "BJP & its leaders", "भाजपा और उसके नेता", "\\bbjp\\b|भाजपा|बीजेपी|modi|मोदी|yogi|योगी|amit shah|अमित शाह|nadda|नड्डा|\\bnda\\b"),
+        ("opposition", "Opposition", "विपक्ष", "विपक्ष|opposition|congress|कांग्रेस|rahul|राहुल|akhilesh|अखिलेश|tejashwi|तेजस्वी|mamata|ममता|kejriwal|केजरीवाल| सपा |samajwadi|\\baap\\b|\\btmc\\b|\\brjd\\b|owaisi|ओवैसी|mayawati|मायावती|india bloc"),
+    ],
+    "crime": [
+        ("murder", "Murder", "हत्या", "हत्या|murder|कत्ल|क़त्ल|मार डाला|शव|लाश|dead body"),
+        ("women", "Crimes against women", "महिलाओं के ख़िलाफ़ अपराध", "rape|रेप|दुष्कर्म|बलात्कार|छेड़छाड़|molest|दहेज|dowry|महिला|woman|लड़की|girl|बेटी|पत्नी|wife"),
+        ("fraud", "Fraud & cyber crime", "ठगी और साइबर अपराध", "ठगी|fraud|scam|घोटाला|धोखाधड़ी|cyber|साइबर|नकली|fake|counterfeit|digital arrest|डिजिटल अरेस्ट"),
+        ("courts", "Courts & verdicts", "अदालत और फ़ैसले", "court|कोर्ट|अदालत|सजा|sentence|जमानत|bail|हाईकोर्ट|high court|फैसला|verdict|सुनवाई|hearing"),
+        ("raids", "Raids & bulldozer action", "छापे और बुलडोज़र", "\\bed\\b|\\bcbi\\b|छापा|छापेमारी|raid|बुलडोजर|bulldozer|\\bnia\\b"),
+        ("violence", "Violence & firing", "हिंसा और फ़ायरिंग", "मारपीट|पथराव|हिंसा|violence|दबंग|गुंडागर्दी|फायरिंग|firing|गोली|बवाल|clash|झड़प"),
+        ("drugs", "Drugs & smuggling", "नशा और तस्करी", "ड्रग्स|drugs|तस्करी|smuggling|शराब|liquor|गांजा|हेरोइन"),
+        ("police", "Police action & arrests", "पुलिस कार्रवाई और गिरफ़्तारी", "encounter|एनकाउंटर|गिरफ्तार|गिरफ़्तार|arrest|पुलिस|police|थाना|थाने|fir|एफआईआर"),
+    ],
+    "accident": [
+        ("road", "Road accidents", "सड़क हादसे", "सड़क हादसा|road accident|\\bcar\\b|कार |ट्रक|truck|\\bbus\\b| बस |बाइक|bike|टक्कर|पलटी|पलट गई|टकराई|डंपर|ट्रैक्टर|highway|हाईवे"),
+        ("fire", "Fires & blasts", "आग और धमाके", "आग|fire|blaze|धमाका|blast|विस्फोट|explosion|सिलेंडर|cylinder"),
+        ("natural", "Floods & natural disasters", "बाढ़ और प्राकृतिक आपदा", "बाढ़|flood|भूकंप|earthquake|भूस्खलन|landslide|बादल फटा|cloudburst|तूफान|cyclone|आपदा|disaster"),
+        ("transport", "Train & air accidents", "ट्रेन और विमान हादसे", "train|ट्रेन|रेल|derail|plane|विमान|crash|क्रैश|helicopter|हेलीकॉप्टर|flight|फ्लाइट"),
+        ("collapse", "Collapses", "इमारत और पुल गिरे", "ढह|collapse|इमारत|building|पुल |bridge|छत गिरी|दीवार गिरी"),
+        ("drowning", "Drowning", "डूबने के हादसे", "डूब|drown|नदी में|river"),
+        ("stampede", "Stampedes", "भगदड़", "भगदड़|stampede"),
+    ],
+    "security": [
+        ("terror", "Terror", "आतंकवाद", "आतंक|terror|जैश|jaish|लश्कर|lashkar|militant|उग्रवादी|pahalgam|पहलगाम|blast|धमाका|module|मॉड्यूल"),
+        ("army", "Army & operations", "सेना और ऑपरेशन", "सेना|army|फौज|jawan|जवान|सैनिक|soldier|military|सैन्य|operation sindoor|ऑपरेशन सिंदूर|agniveer|अग्निवीर|शहीद|martyr"),
+        ("weapons", "Weapons & air power", "हथियार और वायुसेना", "missile|मिसाइल|drone|ड्रोन|fighter|लड़ाकू|rafale|राफेल|tejas|तेजस|brahmos|ब्रह्मोस|हथियार|weapon|air force|वायुसेना|navy|नौसेना|s-400"),
+        ("naxal", "Naxals", "नक्सली", "naxal|नक्सल|माओवादी|maoist"),
+        ("border", "Border", "सीमा", "border|बॉर्डर|सीमा|\\bloc\\b|\\blac\\b|घुसपैठ|infiltration|ceasefire|सीजफायर"),
+    ],
+    "world": [
+        ("pakistan", "Pakistan", "पाकिस्तान", "पाकिस्तान|pakistan|\\bpok\\b|shehbaz|शहबाज|munir|मुनीर|imran khan|इमरान"),
+        ("us", "US & Trump", "अमेरिका और ट्रंप", "अमेरिका|america|\\busa\\b|\\bus\\b|trump|ट्रंप|ट्रम्प|mamdani|ममदानी|white house|व्हाइट हाउस|midterm"),
+        ("mideast", "Middle East", "मध्य पूर्व", "इजरायल|इज़राइल|इजराइल|israel|ईरान|iran|gaza|गाजा|hamas|हमास|netanyahu|नेतन्याहू|saudi|सऊदी|dubai|दुबई|yemen|यमन|hezbollah"),
+        ("russia", "Russia & Ukraine", "रूस और यूक्रेन", "रूस|russia|putin|पुतिन|यूक्रेन|ukraine|zelensky|जेलेंस्की"),
+        ("china", "China", "चीन", "चीन|china|जिनपिंग|xi jinping|taiwan|ताइवान"),
+        ("neighbours", "Neighbours", "पड़ोसी देश", "बांग्लादेश|bangladesh|नेपाल|nepal|अफगानिस्तान|afghanistan|taliban|तालिबान|sri lanka|श्रीलंका|hasina|हसीना|yunus|यूनुस|myanmar|bhutan"),
+    ],
+    "religion": [
+        ("astrology", "Astrology & remedies", "ज्योतिष और उपाय", "ज्योतिष|astrology|राशिफल|rashifal|horoscope|vastu|वास्तु|राशि|मुहूर्त|muhurat|उपाय|upay|kundli|कुंडली|tarot"),
+        ("festivals", "Festivals", "त्योहार", "diwali|दिवाली|दीपावली|chhath|छठ|navratri|नवरात्र|धनतेरस|dhanteras|भाई दूज|bhai dooj|गोवर्धन|govardhan|guru nanak|गुरु नानक|त्योहार|festival|deepotsav|दीपोत्सव|karwa|करवा|एकादशी|ekadashi|पूर्णिमा|purnima"),
+        ("saints", "Saints & kathas", "संत और कथा", "प्रेमानंद|premanand|bageshwar|बागेश्वर|dhirendra|धीरेंद्र|अनिरुद्धाचार्य|aniruddhacharya|devkinandan|देवकीनंदन|बाबा|संत|saint|कथा|katha|प्रवचन|guru ji|गुरुजी|शंकराचार्य"),
+        ("temples", "Temples & pilgrimage", "मंदिर और तीर्थ", "मंदिर|temple|पूजा|puja|pooja|आरती|aarti|तीर्थ|pilgrim|कुंभ|kumbh|परिक्रमा|अयोध्या|ayodhya|श्रद्धालु|devotee|दर्शन|darshan"),
+        ("community", "Religion & community issues", "धर्म और समुदाय के मुद्दे", "मस्जिद|mosque|हिंदू|hindu|मुस्लिम|muslim|धर्मांतरण|conversion|लव जिहाद|love jihad|नमाज|namaz|हलाल|halal|वक्फ|waqf|मौलाना|maulana|सनातन|sanatan"),
+    ],
+    "sports": [
+        ("cricket", "Cricket", "क्रिकेट", "cricket|क्रिकेट|\\bipl\\b|\\bt20\\b|\\bodi\\b|test match|टेस्ट|wicket|विकेट|शतक|century|kohli|कोहली|rohit|रोहित|bumrah|बुमराह|shubman|शुभमन|gill|dhoni|धोनी|gambhir|गंभीर|suryakumar|सूर्यकुमार|\\bbcci\\b|team india|टीम इंडिया|world cup|वर्ल्ड कप|vaibhav|वैभव|jadeja|siraj|asia cup|एशिया कप"),
+        ("football", "Football", "फ़ुटबॉल", "football|फुटबॉल|messi|मेसी|ronaldo|रोनाल्डो|fifa"),
+        ("othersport", "Other sports", "अन्य खेल", "olympic|ओलंपिक|hockey|हॉकी|kabaddi|कबड्डी|tennis|टेनिस|chess|शतरंज|wrestling|कुश्ती|boxing|बॉक्सिंग|neeraj|नीरज|athlet|badminton|बैडमिंटन"),
+    ],
+    "entertainment": [
+        ("films", "Bollywood & films", "बॉलीवुड और फ़िल्में", "bollywood|बॉलीवुड|film|फिल्म|फ़िल्म|movie|मूवी|box office|बॉक्स ऑफिस|trailer|ट्रेलर|cinema|सिनेमा|shooting|शूटिंग|release|रिलीज"),
+        ("tv", "TV, OTT & reality shows", "टीवी, ओटीटी और रियलिटी शो", "bigg boss|बिग बॉस|\\btv\\b|serial|सीरियल|web series|वेब सीरीज|\\bott\\b|netflix|reality show|kbc|kapil sharma|कपिल शर्मा"),
+        ("music", "Music", "संगीत", "singer|सिंगर|गायक|गायिका|गाना|गाने|song|concert|कॉन्सर्ट|diljit|दिलजीत|music|म्यूजिक"),
+        ("bhojpuri", "Bhojpuri", "भोजपुरी", "bhojpuri|भोजपुरी|pawan singh|पवन सिंह|khesari|खेसारी"),
+        ("celebs", "Celebrity life", "सितारों की ज़िंदगी", "wedding|शादी|divorce|तलाक|baby|बेबी|airport|एयरपोर्ट|look|लुक|spotted|party|पार्टी|birthday|बर्थडे|निधन|death|passes away"),
+    ],
+    "business": [
+        ("markets", "Markets & stocks", "बाज़ार और शेयर", "share market|शेयर|sensex|सेंसेक्स|nifty|निफ्टी|\\bipo\\b|stock|crypto|bitcoin|बिटकॉइन"),
+        ("prices", "Gold, fuel & prices", "सोना, ईंधन और दाम", "सोना|सोने|gold|चांदी|silver|petrol|पेट्रोल|diesel|डीजल|\\blpg\\b|सिलेंडर|दाम|कीमत|price|rate|भाव"),
+        ("money", "Salary, tax & banking", "वेतन, टैक्स और बैंकिंग", "salary|सैलरी|pension|पेंशन|pay commission|वेतन आयोग|\\bepfo\\b|\\bpf\\b|\\bemi\\b|loan|लोन|tax|टैक्स|\\bgst\\b|जीएसटी|बैंक|bank|\\bupi\\b|\\brbi\\b|आरबीआई"),
+        ("economy", "Economy & trade", "अर्थव्यवस्था और व्यापार", "economy|अर्थव्यवस्था|\\bgdp\\b|budget|बजट|tariff|टैरिफ|महंगाई|inflation|trade|व्यापार|रुपया|rupee|export|import"),
+        ("companies", "Companies", "कंपनियाँ", "adani|अडानी|ambani|अंबानी|tata|टाटा|company|कंपनी|startup|reliance|रिलायंस|elon musk|मस्क"),
+    ],
+    "weather": [
+        ("pollution", "Air pollution", "वायु प्रदूषण", "pollution|प्रदूषण|\\baqi\\b|smog|स्मॉग|पराली|stubble|\\bgrap\\b|जहरीली हवा"),
+        ("cold", "Cold & fog", "ठंड और कोहरा", "ठंड|cold|शीतलहर|कोहरा|fog|बर्फबारी|snowfall|सर्दी|winter"),
+        ("rain", "Rain & storms", "बारिश और तूफ़ान", "बारिश|rain|monsoon|मानसून|cyclone|चक्रवात|तूफान|storm|आंधी"),
+        ("forecast", "Forecasts", "मौसम का पूर्वानुमान", "मौसम|weather|\\bimd\\b|तापमान|temperature|forecast|अलर्ट|alert"),
+    ],
+    "health": [
+        ("disease", "Diseases", "बीमारियाँ", "cancer|कैंसर|diabetes|डायबिटीज|heart|हार्ट|बीमारी|disease|virus|वायरस|vaccine|वैक्सीन|kidney|किडनी|liver|लिवर"),
+        ("fitness", "Fitness & diet", "फ़िटनेस और डाइट", "yoga|योग|fitness|फिटनेस|weight loss|वजन|exercise|diet|डाइट|gym"),
+        ("hospitals", "Hospitals & treatment", "अस्पताल और इलाज", "hospital|अस्पताल|doctor|डॉक्टर|इलाज|treatment|medicine|दवा|surgery|ऑपरेशन"),
+        ("food", "Food & lifestyle", "खान-पान और लाइफ़स्टाइल", "food|खाना|recipe|nutrition|lifestyle|लाइफस्टाइल|skin|त्वचा|hair|बाल"),
+    ],
+    "tech": [
+        ("exams", "Exams, results & jobs", "परीक्षा, नतीजे और नौकरी", "परीक्षा|exam|\\bcbse\\b|\\bneet\\b|\\bjee\\b|\\bugc\\b|upsc|यूपीएससी|\\bssc\\b|भर्ती|recruitment|नौकरी|\\bjobs?\\b|result|रिजल्ट|admit card|पेपर लीक|paper leak"),
+        ("space", "Space", "अंतरिक्ष", "\\bisro\\b|इसरो|\\bnasa\\b|अंतरिक्ष|space|satellite|सैटेलाइट|चंद्रयान|gaganyaan|गगनयान|rocket|रॉकेट"),
+        ("gadgets", "AI, phones & tech", "एआई, फ़ोन और टेक", "\\bai\\b|chatgpt|iphone|आईफोन|smartphone|स्मार्टफोन|technology|टेक्नोलॉजी|internet|इंटरनेट|\\bapp\\b|\\b5g\\b|google|गूगल"),
+        ("education", "Schools & education", "स्कूल और शिक्षा", "education|शिक्षा|school|स्कूल|student|छात्र|university|यूनिवर्सिटी|teacher|शिक्षक|college|कॉलेज|masterclass|मास्टरक्लास"),
+    ],
+    "civic": [
+        ("farmers", "Farmers", "किसान", "किसान|farmer|खाद|fertilizer|\\bmsp\\b|फसल|crop|मंडी"),
+        ("protests", "Protests & strikes", "आंदोलन और हड़ताल", "आंदोलन|protest|प्रदर्शन|हड़ताल|strike|धरना"),
+        ("transport", "Roads & transport", "सड़क और परिवहन", "ट्रेन|train|रेलवे|railway|metro|मेट्रो|\\bbus\\b| बस |traffic|ट्रैफिक|जाम|toll|टोल|सड़क|road|flyover|फ्लाईओवर|pothole|गड्ढे"),
+        ("utilities", "Water, power & municipal", "पानी, बिजली और नगर निगम", "बिजली|electricity|power cut|पानी|water|जलभराव|waterlogging|कचरा|garbage|नगर निगम|municipal|अतिक्रमण|encroachment"),
+    ],
+}
+_S = {t: [(k, _rx(w)) for k, _, _, w in parts] for t, parts in SUBS.items()}
+SUB_NAMES = [(t, k, en, hi) for t, parts in SUBS.items() for k, en, hi, _ in parts]
+
+
+def sub_of(topic: str, title: str) -> str | None:
+    """The part of its category a title belongs to, or "other" (None for categories without parts)."""
+    parts = _S.get(topic)
+    if not parts:
+        return None
+    text = _norm(_HASH.sub(lambda m: " " + m.group(0)[1:] + " ", _clean(title or "")))
+    best, score = "other", 0
+    for k, rx in parts:
+        n = len({m.group(0) for m in rx.finditer(text)})
+        if n > score:
+            best, score = k, n
+    return best

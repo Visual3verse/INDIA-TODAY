@@ -161,7 +161,7 @@ export default function YouTube({ meta }) {
     ({ Channel: c, Day: day, Format: FMT[f][0], Category: tname[t] || 'Other', Videos: n, Views: v, Likes: l, Comments: cm, Actions: l + cm, 'Top video views': mx }));
 
   return (
-    <DrillProvider range={range} topicNames={d.topic_names}>
+    <DrillProvider range={range} topicNames={d.topic_names} subNames={d.sub_names}>
       <div className="banner yt-banner">
         <div>
           <div className="banner-eyebrow"><YtLogo size={16} /> {tx(lang, 'YouTube · Hindi news', 'यूट्यूब · हिंदी न्यूज़')}</div>
@@ -198,13 +198,13 @@ export default function YouTube({ meta }) {
           {FMT[id] && <i className="tab-dot" style={{ background: FMT[id][2] }} />}{lang === 'hi' ? hi : en}</button>)}
       </div>
       {HELP[sec] && <div className="tab-help"><b>ⓘ</b> {HELP[sec][lang === 'hi' ? 1 : 0]}</div>}
-      {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} />}
+      {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} range={range} />}
       {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
       {sec === 'daily' && <DailyTab Ms={Ms} />}
       {sec === 'kinds' && <KindsTab d={d} Ms={Ms} />}
       {sec === 'local' && <LocalTab d={d} Ms={Ms} />}
       {sec === 'viral' && <ViralTab range={range} d={d} P={P} />}
-      {sec === 'insights' && <InsightsTab range={range} P={P} />}
+      {sec === 'insights' && <InsightsTab key={'in' + sub} range={range} P={P} sub0={sub} />}
       {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </DrillProvider>
   );
