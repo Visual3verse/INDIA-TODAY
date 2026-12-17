@@ -339,7 +339,7 @@ function DashTrend({ Ms }) {
           {shownCh.filter(n => !hidden.has(n)).map(n => <Line key={n} dataKey={n} name={n} stroke={color[n]} strokeWidth={n === P ? 3.5 : 1.6} strokeOpacity={n === P ? 1 : 0.8} dot={false} isAnimationActive={false} />)}
         </LineChart>
       </ResponsiveContainer>
-      <TrendTable chans={shownCh} order={order} periods={periods} rows={rows} agg={agg} get={get} show={show} mk={mk} P={P} hidden={hidden}
+      <TrendTable chans={shownCh} periods={periods} rows={rows} agg={agg} get={get} show={show} mk={mk} P={P} hidden={hidden}
         title={`${fname} · ${mlabel} · ${g}`} g={g} />
       <div className="sx-sub">{tx(lang, 'Each line is one channel’s own videos. Views, likes and comments belong to the videos posted that day or week (counted when the file was made), so the last days look lower.', 'हर रेखा एक चैनल के अपने वीडियो हैं। व्यूज़, लाइक और कमेंट उस दिन या हफ़्ते पोस्ट हुए वीडियो के हैं (फ़ाइल बनने तक), इसलिए आख़िरी दिन कम दिखते हैं।')}</div>
     </section>
@@ -414,39 +414,43 @@ function FormatsTable({ Ms }) {
   );
 }
 
-/** The trend as a table: channels down the left, days or weeks across, shaded by size; whole period at the end. */
-function TrendTable({ chans, periods, rows, agg, get, show, mk, P, hidden, title, g, order = 'desc' }) {
+/** The trend as a plain table: channels down the left, days or weeks across, whole period at the end.
+    Click a column title to sort by it; Most first / Least first flips the order. */
+function TrendTable({ chans, periods, rows, agg, get, show, mk, P, hidden, title, g }) {
   const { lang } = useLang();
+  const [sortCol, setSortCol] = useState('whole');
+  const [desc, setDesc] = useState(true);
   const allDays = periods.flatMap(p => p.days);
   const whole = Object.fromEntries(chans.map(n => [n, get(agg(n, allDays))]));
-  const vis = chans.filter(n => !hidden.has(n)).sort((a, b) => (a === P ? -1 : b === P ? 1 : order === 'asc' ? (whole[a] ?? -1) - (whole[b] ?? -1) : (whole[b] ?? -1) - (whole[a] ?? -1)));
-  // rank and colour within each day / week (all channels shown), so channels are compared on the same day
-  const rankIn = rows.map(r => { const ord = vis.filter(n => r[n] !== null && r[n] !== undefined).sort((a, b) => r[b] - r[a]); return Object.fromEntries(ord.map((n, i) => [n, i + 1])); });
-  const colMax = rows.map(r => Math.max(1e-9, ...vis.map(n => r[n] ?? 0)));
-  const wholeRank = Object.fromEntries(vis.filter(n => whole[n] !== null && whole[n] !== undefined).sort((a, b) => whole[b] - whole[a]).map((n, i) => [n, i + 1]));
-  const shade = t => { const a = Math.max(0, Math.min(1, t)); const c0 = [239, 246, 255], c1 = [30, 64, 175];
-    return `rgb(${c0.map((x, i) => Math.round(x + (c1[i] - x) * Math.pow(a, 0.8))).join(',')})`; };
+  const valOf = (n, col) => (col === 'whole' ? whole[n] : rows[col]?.[n]);
+  const vis = chans.filter(n => !hidden.has(n)).sort((a, b) => {
+    const x = valOf(a, sortCol) ?? -Infinity, y = valOf(b, sortCol) ?? -Infinity;
+    return desc ? y - x : x - y;
+  });
+  const colMax = rows.map(r => Math.max(...vis.map(n => r[n] ?? -Infinity)));
+  const wholeMax = Math.max(...vis.map(n => whole[n] ?? -Infinity));
   const fmtCell = v => (v === null || v === undefined ? '–' : mk === 'n' ? Math.round(v).toLocaleString('en-US') : show(v));
   const csvCols = [{ k: 'name', label: tx(lang, 'Channel', 'चैनल'), num: false }, ...rows.map((r, i) => ({ k: 'p' + i, label: r.label })), { k: 'whole', label: tx(lang, 'Whole period', 'पूरी अवधि') }];
   const csvRows = vis.map(n => Object.fromEntries([['name', n], ...rows.map((r, i) => ['p' + i, r[n]]), ['whole', whole[n]]]));
+  const th = (col, label, cls = '') => (
+    <th key={col} className={'tt2-s ' + cls + (sortCol === col ? ' on' : '')} onClick={() => (sortCol === col ? setDesc(d => !d) : (setSortCol(col), setDesc(true)))}
+      title={tx(lang, 'Click to sort by this column', 'इस कॉलम से क्रम लगाने के लिए क्लिक करें')}>{label}{sortCol === col ? (desc ? ' ↓' : ' ↑') : ''}</th>
+  );
   return (
     <div className="tt-wrap">
       <div className="tt-h"><b>{tx(lang, 'As a table', 'टेबल के रूप में')}</b>
-        <span className="tt-key"><i style={{ background: 'rgb(239,246,255)' }} /><i style={{ background: 'rgb(147,174,224)' }} /><i style={{ background: 'rgb(30,64,175)' }} />
-          {tx(lang, `darker = bigger that ${g === 'day' ? 'day' : 'week'}`, `गहरा = उस ${g === 'day' ? 'दिन' : 'हफ़्ते'} बड़ा`)}
-          <span className="tt-rk r1">1</span><span className="tt-rk r2">2</span><span className="tt-rk r3">3</span>{tx(lang, 'rank that ' + (g === 'day' ? 'day' : 'week'), 'उस ' + (g === 'day' ? 'दिन' : 'हफ़्ते') + ' की रैंक')}</span>
+        <div className="lc-g no-export">{[[true, tx(lang, 'Most first', 'ज़्यादा पहले')], [false, tx(lang, 'Least first', 'कम पहले')]].map(([k, l]) => <button key={String(k)} aria-pressed={desc === k} onClick={() => setDesc(k)}>{l}</button>)}</div>
+        <span className="sx-sub">{tx(lang, `Sorted by ${sortCol === 'whole' ? 'the whole period' : rows[sortCol]?.label}. Click any column title to sort by it. Highest in each column in green.`,
+          `${sortCol === 'whole' ? 'पूरी अवधि' : rows[sortCol]?.label} से क्रम। किसी भी कॉलम शीर्षक पर क्लिक करके क्रम बदलें। हर कॉलम में सबसे बड़ा हरे रंग में।`)}</span>
         <button className="png-b no-export" onClick={() => downloadCsv(`trend table ${title}`, csvCols, csvRows)}>⤓ CSV</button></div>
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
-        <table className="tt">
-          <thead><tr><th className="tt-n">{tx(lang, 'Channel', 'चैनल')}</th>{rows.map(r => <th key={r.key || r.label}>{r.label.replace(/^Wk \d+ · /, '')}</th>)}
-            <th className="tt-w">{tx(lang, 'Whole period', 'पूरी अवधि')}</th></tr></thead>
+        <table className="tt2">
+          <thead><tr><th className="tt2-n">{tx(lang, 'Channel', 'चैनल')}</th>{rows.map((r, i) => th(i, r.label.replace(/^Wk \d+ · /, '')))}{th('whole', tx(lang, 'Whole period', 'पूरी अवधि'), 'tt2-w')}</tr></thead>
           <tbody>{vis.map(n => (
             <tr key={n} className={n === P ? 'ours' : ''}>
-              <td className="tt-n"><b>{n}</b></td>
-              {rows.map((r, i) => { const v = r[n]; const t = v === null || v === undefined ? 0 : Math.max(0, v) / colMax[i]; const rk = rankIn[i][n];
-                return <td key={i} style={{ background: v === null || v === undefined ? '#FAFAFA' : shade(t), color: t > 0.55 ? '#fff' : '#1F2937' }} title={`${n} · ${r.label}: ${fmtCell(v)} · #${rk ?? '–'}`}>
-                  {rk && <span className={'tt-rk r' + Math.min(rk, 4)}>{rk}</span>}<span className="tt-v">{fmtCell(v)}</span></td>; })}
-              <td className="tt-w">{wholeRank[n] && <span className={'tt-rk r' + Math.min(wholeRank[n], 4)}>{wholeRank[n]}</span>}<b className="tt-v">{fmtCell(whole[n])}</b></td>
+              <td className="tt2-n">{n}</td>
+              {rows.map((r, i) => { const v = r[n]; return <td key={i} className={(v !== null && v !== undefined && v === colMax[i] ? 'hi' : '') + (sortCol === i ? ' sc' : '')} title={`${n} · ${r.label}: ${fmtCell(v)}`}>{fmtCell(v)}</td>; })}
+              <td className={'tt2-w' + (whole[n] === wholeMax ? ' hi' : '') + (sortCol === 'whole' ? ' sc' : '')}>{fmtCell(whole[n])}</td>
             </tr>
           ))}</tbody>
         </table>

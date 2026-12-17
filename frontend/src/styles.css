@@ -1039,3 +1039,15 @@ td.pickc { cursor: pointer; } td.pickc:hover { outline: 2px solid var(--ink); ou
 .hc-note { font-size: 12px; color: var(--g700); margin: 6px 0 8px; }
 .sx-big > div.clk { cursor: pointer; } .sx-big > div.clk:hover { box-shadow: 0 0 0 2px #111 inset; }
 .hx-n.clk { cursor: pointer; } .hx-n.clk:hover { box-shadow: 0 0 0 2px #111 inset; }
+/* trend table: plain */
+.tt2 { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tt2 th { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: #6B7280; padding: 8px 8px; border-bottom: 2px solid #E5E7EB; text-align: right; white-space: nowrap; background: #fff; }
+.tt2 th.tt2-s { cursor: pointer; user-select: none; } .tt2 th.tt2-s:hover, .tt2 th.on { color: #111; }
+.tt2 td { padding: 8px 8px; border-bottom: 1px solid #F1F1F3; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: #374151; }
+.tt2 .tt2-n { text-align: left; position: sticky; left: 0; background: #fff; font-weight: 700; color: #111; min-width: 150px; z-index: 1; }
+.tt2 tbody tr:nth-child(even) td { background: #FAFAFB; } .tt2 tbody tr:nth-child(even) .tt2-n { background: #FAFAFB; }
+.tt2 tbody tr:hover td { background: #F3F4F6; }
+.tt2 tr.ours td { background: #FFF5F5 !important; } .tt2 tr.ours .tt2-n { color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
+.tt2 td.hi { color: #0F7B3F; font-weight: 900; } .tt2 td.sc { background-image: linear-gradient(#EEF2FF, #EEF2FF); }
+.tt2 .tt2-w { font-weight: 800; color: #111; border-left: 2px solid #E5E7EB; }
+.tt-h .lc-g { margin-left: 4px; }
