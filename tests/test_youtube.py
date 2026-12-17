@@ -162,7 +162,14 @@ def test_upload_and_analysis(client):
     assert client.get("/api/yt/videos?weekday=0").json()["total"] == 2           # Mon 2 Nov: a2 and b2
     assert client.get("/api/yt/videos?fmt=short&start=2026-11-02&end=2026-11-02").json()["total"] == 2
 
-    mk = client.get("/api/yt/market").json()                         # Insights: market, timing and the strategy
+    bd = client.get("/api/yt/videos/breakdown?by=day&channel=Aaj Tak").json()["rows"]      # the parts add up to the total
+    assert sum(r["views"] for r in bd) == 5800 and sum(r["n"] for r in bd) == 3 and bd[0]["k"] == "2026-11-01"
+    assert {r["k"]: r["views"] for r in client.get("/api/yt/videos/breakdown?by=channel").json()["rows"]} == {"Aaj Tak": 5800, "ABP News": 2100}
+    assert client.get("/api/yt/videos/breakdown?by=nope").status_code == 400
+    p2 = client.get("/api/yt/videos?channel=Aaj Tak&sort=views&offset=1&limit=1").json()
+    assert p2["before"]["views"] == 5000 and p2["rows"][0]["views"] == 500       # running total carries across pages
+
+    mk = client.get("/api/yt/market").json()                        # Insights: market, timing and the strategy
     assert mk["channel"] == "Aaj Tak" and mk["channels"] == ["ABP News", "Aaj Tak"]
     assert mk["typewins"]["live"]["rows"]["Aaj Tak"]["n"] == 1 and mk["typewins"]["live"]["leader"] == "Aaj Tak"
     assert mk["typewins"]["regular"]["rows"]["ABP News"]["med"] == 2000

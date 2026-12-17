@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useLang } from '../i18n.jsx';
 import { tx } from '../components/Bits.jsx';
+import { downloadCsv } from './YtTable.jsx';
 
 /* "View videos": every number on the page can open the list of videos behind it.
    drill({ channel, fmt, topic, len_min, len_max, start, end, hour_from, hour_to, weekday, title }) */
@@ -72,6 +73,7 @@ function VideosPanel({ q, topicNames, onClose }) {
           </div>
           <button className="vp-x" onClick={onClose} aria-label="Close">✕</button>
         </header>
+        <div className="vp-body">
         {res && (
           <div className="vp-sum">
             <div><span>{tx(lang, 'Posts', 'पोस्ट')}</span><b>{n0(res.total)}</b></div>
@@ -81,33 +83,38 @@ function VideosPanel({ q, topicNames, onClose }) {
           </div>
         )}
         {res && <HowCalculated q={q} res={res} />}
+        {res && res.total > 0 && <Breakdown q={q} res={res} tn={tn} />}
+        <h3 className="vp-sec">{tx(lang, 'Every video in the total', 'जोड़ में शामिल हर वीडियो')}</h3>
         <div className="vp-tools">
           <select value={sort} onChange={e => { setSort(e.target.value); setPage(0); }}>{SORTS.map(([k, en, hi]) => <option key={k} value={k}>{lang === 'hi' ? hi : en}</option>)}</select>
-          {res && <span className="muted small">{tx(lang, `Page ${page + 1} of ${n0(pages)}`, `पेज ${page + 1} / ${n0(pages)}`)}</span>}
+          {res && <span className="muted small">{tx(lang, `Videos ${n0(page * PAGE + 1)}–${n0(Math.min(res.total, (page + 1) * PAGE))} of ${n0(res.total)}`, `वीडियो ${n0(page * PAGE + 1)}–${n0(Math.min(res.total, (page + 1) * PAGE))} / ${n0(res.total)}`)}</span>}
           <button className="btn small" disabled={page === 0} onClick={() => setPage(p => p - 1)}>←</button>
           <button className="btn small" disabled={!res || page + 1 >= pages} onClick={() => setPage(p => p + 1)}>→</button>
         </div>
         <div className="vp-list" style={{ opacity: res?.loading ? 0.5 : 1 }}>
-          {!res ? <div className="loading">…</div> : !res.rows.length ? <p className="muted">{tx(lang, 'No videos.', 'कोई वीडियो नहीं।')}</p> : res.rows.map((v, i) => (
-            <div key={v.url} className="vp-row">
-              <span className="vp-n">{page * PAGE + i + 1}</span>
-              <div className="vp-b">
-                <a href={v.url} target="_blank" rel="noopener noreferrer">{v.title}</a>
-                <div className="vp-meta">
-                  <b className={v.channel === 'Aaj Tak' ? 'us' : ''}>{v.channel}</b>
-                  <span>{dl(v.day, lang)}, {h12(v.hour, v.minute)} IST</span>
-                  <span>{FMTN[v.fmt]?.[lang === 'hi' ? 1 : 0]}</span>
-                  <span>{tn[v.topic] || v.topic}</span>
-                  <span>{dur(v.length_s)}</span>
-                </div>
-              </div>
-              <div className="vp-nums">
-                <div><b>{n0(v.views)}</b><span>{tx(lang, 'views', 'व्यूज़')}</span></div>
-                <div><b>{n0(v.likes)}</b><span>{tx(lang, 'likes', 'लाइक')}</span></div>
-                <div><b>{n0(v.comments)}</b><span>{tx(lang, 'comments', 'कमेंट')}</span></div>
-              </div>
-            </div>
-          ))}
+          {!res ? <div className="loading">…</div> : !res.rows.length ? <p className="muted">{tx(lang, 'No videos.', 'कोई वीडियो नहीं।')}</p> : (() => {
+            let run = res.before?.views || 0;
+            const tot = s.views || 1;
+            return (
+              <table className="vt vt-list">
+                <thead><tr><th>#</th><th>{tx(lang, 'Video', 'वीडियो')}</th><th className="n">{tx(lang, 'Views', 'व्यूज़')}</th>
+                  <th className="n" title={tx(lang, 'Views of this video and every video above it in this list', 'इस वीडियो और सूची में ऊपर के सभी वीडियो के व्यूज़')}>{tx(lang, 'Running total', 'चलता जोड़')}</th>
+                  <th className="n">{tx(lang, '% of total', 'जोड़ का %')}</th><th className="n">{tx(lang, 'Likes', 'लाइक')}</th><th className="n">{tx(lang, 'Comments', 'कमेंट')}</th></tr></thead>
+                <tbody>{res.rows.map((v, i) => { run += v.views || 0; return (
+                  <tr key={v.url}>
+                    <td className="vt-i">{page * PAGE + i + 1}</td>
+                    <td className="vt-v"><a href={v.url} target="_blank" rel="noopener noreferrer">{v.title}</a>
+                      <div className="vp-meta"><b className={v.channel === 'Aaj Tak' ? 'us' : ''}>{v.channel}</b><span>{dl(v.day, lang)}, {h12(v.hour, v.minute)} IST</span>
+                        <span>{FMTN[v.fmt]?.[lang === 'hi' ? 1 : 0]}</span><span>{tn[v.topic] || v.topic}</span><span>{dur(v.length_s)}</span></div></td>
+                    <td className="n"><b>{n0(v.views)}</b></td><td className="n vt-run">{n0(run)}</td>
+                    <td className="n">{((v.views || 0) / tot * 100).toFixed(2)}%</td><td className="n">{n0(v.likes)}</td><td className="n">{n0(v.comments)}</td>
+                  </tr>); })}</tbody>
+                {page + 1 >= pages && <tfoot><tr><td /><td><b>{tx(lang, `TOTAL · ${n0(res.total)} videos`, `जोड़ · ${n0(res.total)} वीडियो`)}</b></td>
+                  <td className="n"><b>{n0(s.views)}</b></td><td className="n vt-run">{n0(run)}</td><td className="n">100%</td><td className="n"><b>{n0(s.likes)}</b></td><td className="n"><b>{n0(s.comments)}</b></td></tr></tfoot>}
+              </table>);
+          })()}
+          {res && pages > 1 && <p className="hc-note">{tx(lang, `The running total carries on across pages; the last page ends at the total, ${n0(s.views)} views.`, `चलता जोड़ पेजों में आगे बढ़ता है; आख़िरी पेज कुल ${n0(s.views)} व्यूज़ पर ख़त्म होता है।`)}</p>}
+        </div>
         </div>
       </aside>
     </div>
@@ -143,5 +150,57 @@ function HowCalculated({ q, res }) {
         'व्यूज़, लाइक और कमेंट हर वीडियो के लिए अपलोड की गई एक्सेल फ़ाइल में दर्ज जैसे हैं (फ़ाइल बनने तक)। पेज पर छोटे रूप दिखते हैं, जैसे 90M = 9 करोड़; सटीक आँकड़े के लिए नंबर पर माउस ले जाएँ।')}</p>
       <a className="btn small" href={csv}>⤓ {tx(lang, `Download all ${f(n)} videos with totals (CSV, opens in Excel)`, `सभी ${f(n)} वीडियो जोड़ के साथ डाउनलोड करें (CSV, एक्सेल में)`)}</a>
     </details>
+  );
+}
+
+/** The total split into its parts (by day, channel, category, format, hour or weekday): the rows add up to the total. */
+const WDN = [['Mon', 'सोम'], ['Tue', 'मंगल'], ['Wed', 'बुध'], ['Thu', 'गुरु'], ['Fri', 'शुक्र'], ['Sat', 'शनि'], ['Sun', 'रवि']];
+function Breakdown({ q, res, tn }) {
+  const { lang } = useLang();
+  const opts = [
+    ['day', tx(lang, 'Day', 'दिन'), q.start !== q.end], ['channel', tx(lang, 'Channel', 'चैनल'), !q.channel],
+    ['topic', tx(lang, 'Category', 'कैटेगरी'), !q.topic], ['fmt', tx(lang, 'Format', 'फ़ॉर्मेट'), !q.fmt],
+    ['hour', tx(lang, 'Hour (IST)', 'घंटा (IST)'), true], ['weekday', tx(lang, 'Weekday', 'हफ़्ते का दिन'), q.weekday === undefined || q.weekday === null],
+  ].filter(o => o[2]);
+  const [by, setBy] = useState(opts[0][0]);
+  const [sortK, setSortK] = useState('k');
+  const [b, setB] = useState(null);
+  useEffect(() => {
+    const p = new URLSearchParams();
+    Object.entries(q).forEach(([k, v]) => { if (!['title', 'extra', 'metric'].includes(k) && v !== null && v !== undefined && v !== '') p.set(k, v); });
+    p.set('by', by);
+    setB(null);
+    api(`/api/yt/videos/breakdown?${p}`).then(setB).catch(() => setB({ rows: [] }));
+  }, [q, by]);
+  const s = res.sums || {}, tot = s.views || 1;
+  const label = k => (k === null || k === undefined ? '–' : by === 'day' ? dl(k, lang) : by === 'topic' ? (tn[k] || k) : by === 'fmt' ? (FMTN[k]?.[lang === 'hi' ? 1 : 0] || k)
+    : by === 'hour' ? `${String(k).padStart(2, '0')}:00–${String((k + 1) % 24).padStart(2, '0')}:00` : by === 'weekday' ? WDN[k]?.[lang === 'hi' ? 1 : 0] : k);
+  const rows = b ? [...b.rows].sort((x, y) => (sortK === 'k' ? 0 : (y[sortK] || 0) - (x[sortK] || 0))) : [];
+  const mcol = { v: 'views', l: 'likes', c: 'comments', n: 'n' }[q.metric] || 'views';
+  const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  const name = opts.find(o => o[0] === by)?.[1] || by;
+  const csv = () => downloadCsv(`${q.title || 'videos'} by ${by}`, [{ k: 'k', label: name, num: false }, { k: 'n', label: 'Posts' }, { k: 'views', label: 'Views' }, { k: 'pct', label: '% of views' }, { k: 'likes', label: 'Likes' }, { k: 'comments', label: 'Comments' }],
+    [...rows.map(r => ({ ...r, k: label(r.k), pct: +(r.views / tot * 100).toFixed(2) })), { k: 'TOTAL', n: sum('n'), views: sum('views'), pct: 100, likes: sum('likes'), comments: sum('comments') }]);
+  const TH = ({ k, children }) => <th className={'n sortable' + (sortK === k ? ' on' : '')} onClick={() => setSortK(k)}>{children}{sortK === k ? ' ▾' : ''}</th>;
+  return (
+    <section className="bd">
+      <div className="bd-h"><h3 className="vp-sec" style={{ margin: 0 }}>{tx(lang, 'Where the total comes from', 'जोड़ कहाँ से आया')}</h3>
+        <div className="sx-switch">{opts.map(([k, l]) => <button key={k} aria-pressed={by === k} onClick={() => { setBy(k); setSortK('k'); }}>{l}</button>)}</div>
+        <button className="png-b" onClick={csv} disabled={!b}>⤓ CSV</button></div>
+      <p className="hc-note" style={{ margin: '4px 0 8px' }}>{tx(lang, `The same videos, added up by ${name.toLowerCase()}. The rows add up exactly to the total. Click a column title to sort.`, `वही वीडियो, ${name} के हिसाब से जोड़े गए। पंक्तियों का जोड़ ठीक कुल के बराबर है। क्रम के लिए कॉलम शीर्षक पर क्लिक करें।`)}</p>
+      {!b ? <div className="loading">…</div> : (
+        <div className="bd-wrap"><table className="vt bd-t">
+          <thead><tr><th className={'sortable' + (sortK === 'k' ? ' on' : '')} onClick={() => setSortK('k')}>{name}{sortK === 'k' ? ' ▾' : ''}</th>
+            <TH k="n">{tx(lang, 'Posts', 'पोस्ट')}</TH><TH k="views">{tx(lang, 'Views', 'व्यूज़')}</TH><th className="n">{tx(lang, '% of views', 'व्यूज़ का %')}</th>
+            <TH k="likes">{tx(lang, 'Likes', 'लाइक')}</TH><TH k="comments">{tx(lang, 'Comments', 'कमेंट')}</TH></tr></thead>
+          <tbody>{rows.map(r => (
+            <tr key={String(r.k)}><td>{label(r.k)}</td>
+              {['n', 'views'].map(k => <td key={k} className={'n' + (mcol === k ? ' hl' : '')}>{n0(r[k])}</td>)}
+              <td className="n"><span className="bd-bar"><i style={{ width: `${r.views / tot * 100}%` }} /></span>{(r.views / tot * 100).toFixed(1)}%</td>
+              {['likes', 'comments'].map(k => <td key={k} className={'n' + (mcol === k ? ' hl' : '')}>{n0(r[k])}</td>)}</tr>))}</tbody>
+          <tfoot><tr><td><b>{tx(lang, 'TOTAL', 'जोड़')}</b></td><td className="n"><b>{n0(sum('n'))}</b></td><td className="n"><b>{n0(sum('views'))}</b></td><td className="n">100%</td>
+            <td className="n"><b>{n0(sum('likes'))}</b></td><td className="n"><b>{n0(sum('comments'))}</b></td></tr></tfoot>
+        </table></div>)}
+    </section>
   );
 }
