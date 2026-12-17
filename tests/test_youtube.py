@@ -359,3 +359,14 @@ def test_deck(client):
     from pptx import Presentation
     deck = Presentation(io.BytesIO(p.content))
     assert len(deck.slides) == len(spec["slides"])
+    # saved: asking again reuses it, it is listed, opens by id and can be deleted
+    saved = client.get("/api/yt/decks").json()
+    assert len(saved) == 1 and saved[0]["id"] == spec["deck"]["id"] and not saved[0]["stale"]
+    again = client.get("/api/yt/deck?keywords=Trump | US President").json()      # same keywords, written differently
+    assert again["deck"]["id"] == spec["deck"]["id"] and len(client.get("/api/yt/decks").json()) == 1
+    assert client.get(f"/api/yt/decks/{spec['deck']['id']}/file.pptx").content == p.content
+    fresh = client.get("/api/yt/deck?keywords=Trump|US President&rebuild=true").json()
+    assert fresh["deck"]["id"] != spec["deck"]["id"] and len(client.get("/api/yt/decks").json()) == 2
+    assert client.get("/api/yt/deck.pdf").status_code in (200, 503)                 # 503 where LibreOffice is not installed
+    assert client.delete(f"/api/yt/decks/{fresh['deck']['id']}").status_code == 200
+    assert client.get(f"/api/yt/decks/{fresh['deck']['id']}").status_code == 404

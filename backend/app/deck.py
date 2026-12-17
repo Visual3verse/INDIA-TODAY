@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from . import market as MARKET
 from .db import get_db
-from .models import YtUpload, YtVideo
+from .models import YtDeck, YtUpload, YtVideo
 from .topics import TOPIC_NAMES
 
 router = APIRouter(prefix="/api/yt")
@@ -378,31 +378,130 @@ def _parse_keywords(kw: str) -> list[list[str]]:
     return [[w.strip() for w in grp.split("|") if w.strip()] for grp in (kw or "").split(";") if grp.strip()][:8]
 
 
-def _key(db, start, end, kw, ai):
-    return (start, end, kw, ai, db.scalar(select(func.max(YtUpload.id))), db.scalar(select(func.count()).select_from(YtVideo)))
+def _norm_kw(kw: str) -> str:
+    return "; ".join("|".join(g) for g in _parse_keywords(kw))
 
 
-def get_spec(db, start, end, keywords, ai):
-    k = _key(db, start, end, keywords, ai)
-    if k not in _cache:
-        while len(_cache) >= 6:
-            _cache.pop(next(iter(_cache)))
-        _cache[k] = build_spec(db, start, end, _parse_keywords(keywords), ai)
-    return _cache[k]
+def _data_key(db) -> str:
+    return f"{db.scalar(select(func.max(YtUpload.id))) or 0}:{db.scalar(select(func.count()).select_from(YtVideo))}"
+
+
+def _period(db, start, end):
+    lo, hi = db.execute(select(func.min(YtVideo.day), func.max(YtVideo.day))).one()
+    if not lo:
+        raise HTTPException(400, "No YouTube data uploaded yet: upload the Excel file first.")
+    return (start or lo.isoformat()), (end or hi.isoformat())
+
+
+def _info(d: YtDeck, current: str) -> dict:
+    return {"id": d.id, "created_at": d.created_at.isoformat() if d.created_at else None, "start": d.start, "end": d.end,
+            "keywords": d.keywords, "ai": bool(d.ai), "slides": d.slides, "has_pdf": d.pdf is not None,
+            "stale": d.data_key != current, "size_kb": round(len(d.pptx) / 1024)}
+
+
+def get_deck(db, start, end, keywords, ai, rebuild=False) -> YtDeck:
+    """The saved presentation for these settings, or a new one (worked out once, then kept in the database)."""
+    import json
+    from .deck_pptx import render
+    s, e = _period(db, start, end)
+    kw = _norm_kw(keywords)
+    if not rebuild:
+        d = db.scalars(select(YtDeck).where(YtDeck.start == s, YtDeck.end == e, YtDeck.keywords == kw, YtDeck.ai == int(bool(ai)))
+                       .order_by(YtDeck.id.desc()).limit(1)).first()
+        if d:
+            return d
+    spec = build_spec(db, s, e, _parse_keywords(kw), ai)
+    d = YtDeck(start=s, end=e, keywords=kw, ai=int(bool(ai)), data_key=_data_key(db), slides=len(spec["slides"]),
+               spec=json.dumps(spec, ensure_ascii=False), pptx=render(spec))
+    db.add(d)
+    db.commit()
+    db.refresh(d)
+    return d
+
+
+def _spec_out(d: YtDeck, db) -> dict:
+    import json
+    return {**json.loads(d.spec), "deck": _info(d, _data_key(db))}
+
+
+def _file(d: YtDeck, kind: str) -> Response:
+    name = f"YouTube_Review_{d.start}_{d.end}.{kind}"
+    if kind == "pptx":
+        return Response(d.pptx, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return Response(d.pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _ensure_pdf(d: YtDeck, db):
+    """Convert the saved PowerPoint to PDF once (LibreOffice on the server) and keep it."""
+    import os, shutil, subprocess, tempfile
+    if d.pdf is not None:
+        return
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        raise HTTPException(503, "PDF needs LibreOffice on the server; download the PowerPoint instead.")
+    with tempfile.TemporaryDirectory() as t:
+        src = os.path.join(t, "deck.pptx")
+        with open(src, "wb") as f:
+            f.write(d.pptx)
+        subprocess.run([soffice, f"-env:UserInstallation=file://{t}/profile", "--headless", "--norestore", "--convert-to", "pdf", "--outdir", t, src],
+                       timeout=300, check=True, capture_output=True)
+        with open(os.path.join(t, "deck.pdf"), "rb") as f:
+            d.pdf = f.read()
+    db.commit()
 
 
 @router.get("/deck")
-def deck(start: str | None = None, end: str | None = None, keywords: str = "", ai: bool = False, db: Session = Depends(get_db)):
-    """The presentation as data (for the preview)."""
-    return get_spec(db, start, end, keywords, ai)
+def deck(start: str | None = None, end: str | None = None, keywords: str = "", ai: bool = False, rebuild: bool = False, db: Session = Depends(get_db)):
+    """The presentation as data (for the preview): the saved one for these settings, built only the first time."""
+    return _spec_out(get_deck(db, start, end, keywords, ai, rebuild), db)
 
 
 @router.get("/deck.pptx")
 def deck_pptx(start: str | None = None, end: str | None = None, keywords: str = "", ai: bool = False, db: Session = Depends(get_db)):
-    """The same presentation as a PowerPoint file with native, editable charts."""
-    from .deck_pptx import render
-    spec = get_spec(db, start, end, keywords, ai)
-    data = render(spec)
-    name = f"YouTube_Review_{spec['start']}_{spec['end']}.pptx"
-    return Response(data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return _file(get_deck(db, start, end, keywords, ai), "pptx")
+
+
+@router.get("/deck.pdf")
+def deck_pdf(start: str | None = None, end: str | None = None, keywords: str = "", ai: bool = False, db: Session = Depends(get_db)):
+    d = get_deck(db, start, end, keywords, ai)
+    _ensure_pdf(d, db)
+    return _file(d, "pdf")
+
+
+@router.get("/decks")
+def decks(db: Session = Depends(get_db)):
+    """Saved presentations, newest first."""
+    cur = _data_key(db)
+    return [_info(d, cur) for d in db.scalars(select(YtDeck).order_by(YtDeck.id.desc()).limit(50))]
+
+
+def _one(db, deck_id) -> YtDeck:
+    d = db.get(YtDeck, deck_id)
+    if not d:
+        raise HTTPException(404, "That presentation was deleted.")
+    return d
+
+
+@router.get("/decks/{deck_id}")
+def deck_saved(deck_id: int, db: Session = Depends(get_db)):
+    return _spec_out(_one(db, deck_id), db)
+
+
+@router.get("/decks/{deck_id}/file.pptx")
+def deck_saved_pptx(deck_id: int, db: Session = Depends(get_db)):
+    return _file(_one(db, deck_id), "pptx")
+
+
+@router.get("/decks/{deck_id}/file.pdf")
+def deck_saved_pdf(deck_id: int, db: Session = Depends(get_db)):
+    d = _one(db, deck_id)
+    _ensure_pdf(d, db)
+    return _file(d, "pdf")
+
+
+@router.delete("/decks/{deck_id}")
+def deck_delete(deck_id: int, db: Session = Depends(get_db)):
+    db.delete(_one(db, deck_id))
+    db.commit()
+    return {"deleted": deck_id}

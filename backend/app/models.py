@@ -88,6 +88,23 @@ class YtUpload(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class YtDeck(Base):
+    """A generated presentation, kept so it opens and downloads again without being worked out again."""
+    __tablename__ = "yt_decks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    start: Mapped[str] = mapped_column(String(10))
+    end: Mapped[str] = mapped_column(String(10))
+    keywords: Mapped[str] = mapped_column(String(500), default="")
+    ai: Mapped[int] = mapped_column(Integer, default=0)
+    data_key: Mapped[str] = mapped_column(String(40))           # which data it was built from (latest upload, video count)
+    slides: Mapped[int] = mapped_column(Integer, default=0)
+    spec: Mapped[str] = mapped_column(Text)                     # the slides as JSON (for the preview)
+    pptx: Mapped[bytes] = mapped_column(LargeBinary)
+    pdf: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+
+
 class YtVideo(Base):
     """One YouTube video. Day, hour and weekday are in India time (IST) so day-wise views match the newsroom's day."""
     __tablename__ = "yt_videos"

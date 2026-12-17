@@ -283,14 +283,17 @@ def clean_plan(p: dict, question: str, channels: list[str], start: date, end: da
     if named:
         out["channels"] = [c for c in out["channels"] if c in named] or named
     fmt_words = {"short": ("short", "शॉर्ट"), "live": ("live", "लाइव"), "video": ("long", "लंबे", "लंबी", "regular", "सामान्य वीडियो", "vod", "premiere", "प्रीमियर")}
-    said = [f for f, ws in fmt_words.items() if any(w in ctx for w in ws)]
+    said_q = [f for f, ws in fmt_words.items() if any(w in q for w in ws)]
+    said = said_q or [f for f, ws in fmt_words.items() if any(w in ctx for w in ws)]   # a follow-up's own words replace the earlier ones
     out["formats"] = said                                                  # only formats the question names (kept even when grouping by format)
-    cats = list(dict.fromkeys(c for w, c in CAT_WORDS.items() if w in ctx))
+    cats = list(dict.fromkeys(c for w, c in CAT_WORDS.items() if w in q)) or list(dict.fromkeys(c for w, c in CAT_WORDS.items() if w in ctx))
     out["categories"] = [] if "category" in out["group_by"] else cats[:2]  # only categories the question names
     if "part" not in out["group_by"] and not any(k in ctx for k in out["parts"]):
         out["parts"] = []
-    out["weekdays"] = [d for d, ws in WEEKDAY_WORDS.items() if has(ctx, ws)] or ([5, 6] if "weekend" in ctx or "सप्ताहांत" in ctx else [])
-    out["published_as"] = [k for k, ws in KIND_WORDS.items() if has(ctx, ws)]
+    def own_or_ctx(fn):
+        return fn(q) or fn(ctx)
+    out["weekdays"] = own_or_ctx(lambda t: [d for d, ws in WEEKDAY_WORDS.items() if has(t, ws)] or ([5, 6] if "weekend" in t or "सप्ताहांत" in t else []))
+    out["published_as"] = own_or_ctx(lambda t: [k for k, ws in KIND_WORDS.items() if has(t, ws)])
     if not has(ctx, ("hour", "बजे", "am", "pm", "morning", "evening", "night", "सुबह", "शाम", "रात")):
         out["hour_from"] = out["hour_to"] = None
     if not has(ctx, ("second", "minute", "sec", "min", "सेकंड", "मिनट", "length", "लंबाई")):

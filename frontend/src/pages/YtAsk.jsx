@@ -28,8 +28,9 @@ const EXAMPLES = [
   ['Best time to post Shorts', 'शॉर्ट्स पोस्ट करने का सबसे अच्छा समय'],
 ];
 const STEPS = [['Reading your question', 'आपका सवाल पढ़ रहा है'], ['Working out the numbers', 'आँकड़े निकाल रहा है'], ['Writing the answer', 'जवाब लिख रहा है']];
-const KEY = 'yt-ask-history';
+const KEY = 'yt-ask-chat';
 
+/* Ask AI as a chat: the conversation in order, the box at the bottom, kept until you clear it. */
 export default function AskTab({ range }) {
   const { lang } = useLang();
   const [st, setSt] = useState(null);
@@ -37,32 +38,41 @@ export default function AskTab({ range }) {
   const [busy, setBusy] = useState(null);           // { q, t0 }
   const [now, setNow] = useState(Date.now());
   const [err, setErr] = useState(null);
-  const [hist, setHist] = useState(() => { try { return JSON.parse(sessionStorage.getItem(KEY)) || []; } catch { return []; } });
+  const [hist, setHist] = useState(() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } });   // oldest first
+  const [confirm, setConfirm] = useState(false);
+  const endRef = useRef(null);
   useEffect(() => { api('/api/yt/ask/status').then(setSt).catch(() => setSt({ ok: false })); }, []);
-  useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify(hist.slice(0, 12))); } catch { /* full */ } }, [hist]);
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(hist.slice(-30))); } catch { /* storage full */ } }, [hist]);
   useEffect(() => { if (!busy) return undefined; const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, [busy]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [hist.length, !!busy]);
+  const last = hist[hist.length - 1];
   const ask = async text => {
     const question = (text ?? q).trim();
     if (!question || busy) return;
-    setErr(null); setBusy({ q: question, t0: Date.now() }); setNow(Date.now());
+    setErr(null); setBusy({ q: question, t0: Date.now() }); setNow(Date.now()); setQ('');
     try {
-      const r = await fetch('/api/yt/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, lang, start: range[0], end: range[1], history: hist.length ? [{ question: hist[0].question, plan: hist[0].plan }] : [] }) });
+      const r = await fetch('/api/yt/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, lang, start: range[0], end: range[1], history: last ? [{ question: last.question, plan: last.plan }] : [] }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.detail || r.statusText);
-      setHist(h => [{ ...j, id: Date.now(), lang }, ...h]);
-      setQ('');
-    } catch (e) { setErr(String(e.message || e)); }
+      setHist(h => [...h, { ...j, id: Date.now(), lang, at: new Date().toISOString() }]);
+    } catch (e) { setErr(String(e.message || e)); setQ(question); }
     setBusy(null);
   };
   const secs = busy ? Math.round((now - busy.t0) / 1000) : 0;
   const step = secs < 14 ? 0 : secs < 18 ? 1 : 2;
+  const clear = () => { setHist([]); setConfirm(false); setErr(null); };
   return (
-    <>
-      <div className="fp-head" style={{ '--fc': '#111' }}>
-        <div><div className="fp-kick">YouTube · {tx(lang, 'ask the data', 'डेटा से पूछें')}</div><h2>{tx(lang, 'Ask AI', 'AI से पूछें')}</h2>
-          <div className="fp-def">{tx(lang, 'Type a question in English or Hindi. You get an answer, a chart and the table behind it; every number comes from the uploaded data.', 'अंग्रेज़ी या हिंदी में सवाल लिखें। आपको जवाब, चार्ट और उसके पीछे की टेबल मिलेगी; हर आँकड़ा अपलोड किए डेटा से आता है।')}</div></div>
-        <div className={'ak-st ' + (st?.ok ? 'ok' : st ? 'no' : '')}>
-          <i />{!st ? '…' : st.ok ? tx(lang, `${st.model} · runs on this computer, nothing leaves it`, `${st.model} · इसी कंप्यूटर पर चलता है, कुछ बाहर नहीं जाता`) : tx(lang, 'AI model not available', 'AI मॉडल उपलब्ध नहीं')}
+    <div className="ak-page">
+      <div className="fp-head ak-head" style={{ '--fc': '#111' }}>
+        <div><div className="fp-kick">{tx(lang, 'Chat with the data', 'डेटा से बात करें')}</div>
+          <div className="fp-def">{tx(lang, 'Ask in English or Hindi; “we / our / हम” means Aaj Tak. Every answer comes with a chart and the table behind it, worked out from the uploaded data.', 'अंग्रेज़ी या हिंदी में पूछें; “हम / हमारा” = आज तक। हर जवाब के साथ चार्ट और टेबल, अपलोड किए डेटा से।')}</div></div>
+        <div className="ak-hr">
+          <div className={'ak-st ' + (st?.ok ? 'ok' : st ? 'no' : '')}>
+            <i />{!st ? '…' : st.ok ? tx(lang, `${st.model} · on this computer`, `${st.model} · इसी कंप्यूटर पर`) : tx(lang, 'AI model not available', 'AI मॉडल उपलब्ध नहीं')}
+          </div>
+          {hist.length > 0 && (confirm
+            ? <span className="ak-confirm">{tx(lang, `Delete all ${hist.length} questions?`, `सभी ${hist.length} सवाल हटाएँ?`)} <button className="btn small danger" onClick={clear}>{tx(lang, 'Delete', 'हटाएँ')}</button> <button className="btn small" onClick={() => setConfirm(false)}>{tx(lang, 'Cancel', 'रद्द')}</button></span>
+            : <button className="btn small" onClick={() => setConfirm(true)}>🗑 {tx(lang, 'Clear chat', 'चैट साफ़ करें')}</button>)}
         </div>
       </div>
       {st && !st.ok && (
@@ -74,27 +84,38 @@ export default function AskTab({ range }) {
           <span className="muted small">{st.reachable ? tx(lang, 'Ollama is running but the model is missing.', 'Ollama चल रहा है पर मॉडल नहीं है।') : tx(lang, `Could not reach Ollama at ${st.url || ''}.`, `${st.url || ''} पर Ollama नहीं मिला।`)}</span>
         </div>
       )}
-      <div className="sx-panel ak-box">
+      <div className="ak-thread">
+        {hist.length === 0 && !busy && (
+          <div className="ak-empty">
+            <b>{tx(lang, 'Try one of these', 'इनमें से कोई पूछें')}</b>
+            <div className="ak-ex">{EXAMPLES.map(([en, hi]) => <button key={en} disabled={st?.ok === false} onClick={() => ask(lang === 'hi' ? hi : en)}>{lang === 'hi' ? hi : en}</button>)}</div>
+          </div>
+        )}
+        {hist.map(h => (
+          <React.Fragment key={h.id}>
+            <div className="ak-me"><span>{h.question}</span></div>
+            <Answer h={h} onRemove={() => setHist(x => x.filter(y => y.id !== h.id))} />
+          </React.Fragment>
+        ))}
+        {busy && (<>
+          <div className="ak-me"><span>{busy.q}</span></div>
+          <div className="sx-panel ak-busy">
+            <div className="ak-steps">{STEPS.map(([en, hi], i) => <span key={en} className={i < step ? 'done' : i === step ? 'on' : ''}>{i < step ? '✓' : i === step ? '●' : '○'} {lang === 'hi' ? hi : en}</span>)}<em>{secs}s</em></div>
+            <div className="ak-prog"><i style={{ width: `${Math.min(95, secs / 35 * 100)}%` }} /></div>
+          </div></>)}
+        {err && <div className="sx-panel ak-err">{err}</div>}
+        <div ref={endRef} />
+      </div>
+      <div className="ak-dock">
         <form onSubmit={e => { e.preventDefault(); ask(); }}>
           <textarea value={q} onChange={e => setQ(e.target.value)} rows={2} disabled={!!busy}
-            placeholder={tx(lang, 'e.g. Which channel got the most views on Shorts?  ·  Aaj Tak live views every day  ·  top 10 Aaj Tak crime videos', 'जैसे: शॉर्ट्स पर सबसे ज़्यादा व्यूज़ किस चैनल को मिले?  ·  आज तक के लाइव वीडियो के व्यूज़ हर दिन')}
+            placeholder={last ? tx(lang, 'Ask a follow-up (e.g. “and for ABP News?”) or a new question…', 'आगे का सवाल (जैसे “और एबीपी न्यूज़ के लिए?”) या नया सवाल…') : tx(lang, 'Ask about the data… e.g. Why are our Shorts weak?', 'डेटा के बारे में पूछें… जैसे: हमारे शॉर्ट्स कमज़ोर क्यों हैं?')}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }} />
-          <button className="btn primary" disabled={!!busy || !q.trim() || st?.ok === false}>{busy ? tx(lang, 'Working…', 'काम चल रहा है…') : tx(lang, 'Ask', 'पूछें')} ↵</button>
+          <button className="btn primary" disabled={!!busy || !q.trim() || st?.ok === false}>{busy ? '…' : tx(lang, 'Ask', 'पूछें')} ↵</button>
         </form>
-        <div className="ak-ex">{EXAMPLES.map(([en, hi]) => <button key={en} disabled={!!busy || st?.ok === false} onClick={() => ask(lang === 'hi' ? hi : en)}>{lang === 'hi' ? hi : en}</button>)}</div>
-        <div className="muted small">{tx(lang, `Period: ${range[0]} – ${range[1]} (change it at the top). An answer takes about 20–40 seconds.`, `अवधि: ${range[0]} – ${range[1]} (ऊपर बदलें)। जवाब में लगभग 20–40 सेकंड लगते हैं।`)}</div>
+        <div className="muted small">{tx(lang, `Period ${range[0]} – ${range[1]} · about 15–30 s per answer · Enter to send, Shift+Enter for a new line`, `अवधि ${range[0]} – ${range[1]} · हर जवाब में लगभग 15–30 सेकंड · भेजने के लिए Enter`)}</div>
       </div>
-      {busy && (
-        <div className="sx-panel ak-busy">
-          <b>“{busy.q}”</b>
-          <div className="ak-steps">{STEPS.map(([en, hi], i) => <span key={en} className={i < step ? 'done' : i === step ? 'on' : ''}>{i < step ? '✓' : i === step ? '●' : '○'} {lang === 'hi' ? hi : en}</span>)}<em>{secs}s</em></div>
-          <div className="ak-prog"><i style={{ width: `${Math.min(95, secs / 35 * 100)}%` }} /></div>
-        </div>
-      )}
-      {err && <div className="sx-panel ak-err">{err}</div>}
-      {hist.map(h => <Answer key={h.id} h={h} onRemove={() => setHist(x => x.filter(y => y.id !== h.id))} onAsk={ask} />)}
-      {hist.length > 1 && <button className="sx-link" onClick={() => setHist([])}>{tx(lang, 'Clear all answers', 'सभी जवाब हटाएँ')}</button>}
-    </>
+    </div>
   );
 }
 
@@ -121,7 +142,7 @@ function Answer({ h, onRemove }) {
   const horizontal = view === 'bar' && !series.length && chartRows.length > 8;
   return (
     <section className="sx-panel ak-ans" ref={ref}>
-      <header className="ak-q"><span>{tx(lang, 'You asked', 'आपने पूछा')}</span><b>{h.question}</b>
+      <header className="ak-q">
         <div className="row no-export" style={{ gap: 6, marginLeft: 'auto' }}>
           <button className="png-b" onClick={() => savePng(ref.current, h.plan.title)}>⤓ PNG</button>
           <button className="png-b" onClick={() => downloadCsv(h.plan.title, cols, rows)}>⤓ CSV</button>

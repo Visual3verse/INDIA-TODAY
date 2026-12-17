@@ -48,6 +48,7 @@ export function Sidebar({ route, meta, seg, plat, open, full = true }) {
   if (!full) return (
     <aside className={'sidebar' + (open ? ' open' : '')}>
       <nav className="nav">
+        <a href="#/ask" className={'nav-ask' + (route === '/ask' ? ' active' : '')}><span className="nav-ask-i">✦</span>{lang === 'hi' ? 'AI से पूछें' : 'Ask AI'}<em>{lang === 'hi' ? 'चैट' : 'chat'}</em></a>
         <div className="nav-head yt-head"><YtLogo size={14} /> YouTube</div>
         <a href="#/youtube" className={route === '/youtube' ? 'active' : ''}><span className="swatch" />{lang === 'hi' ? 'यूट्यूब विश्लेषण' : 'YouTube analysis'}</a>
         <a href="#/youtube-upload" className={route === '/youtube-upload' ? 'active' : ''}><span className="swatch" />{lang === 'hi' ? 'डेटा अपलोड करें' : 'Upload data'}</a>

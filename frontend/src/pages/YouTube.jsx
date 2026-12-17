@@ -39,7 +39,6 @@ const RIVAL = '#111111', TYPICAL = '#9CA3AF', RIVAL_BAR = '#52525B';
 const SECTIONS = [
   ['overview', 'Dashboard', 'डैशबोर्ड'],
   ['insights', 'Insights', 'इनसाइट्स'],
-  ['ask', 'Ask AI', 'AI से पूछें'],
   ['deck', 'Presentation', 'प्रेज़ेंटेशन'],
   ['short', 'Shorts', 'शॉर्ट्स'],
   ['video', 'Long form', 'लंबे वीडियो'],
@@ -121,14 +120,14 @@ function monthsOf(days) {
 }
 const monthRange = ym => { const e = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)); return [ym + '-01', e.toISOString().slice(0, 10)]; };
 
-export default function YouTube({ meta }) {
+export default function YouTube({ meta, only }) {
   const { lang } = useLang();
   const [range, setRange] = useState(null);       // [start, end]
   const [avail, setAvail] = useState(null);       // all days with data
   const [d, setD] = useState(null);
   const [P, setP] = useState(null);
   const [on, setOn] = useState(null);
-  const [sec, setSec] = useState('overview');
+  const [sec, setSec] = useState(only || 'overview');
   const [sub, setSub] = useState('numbers');   // section inside a format tab
   const [perM, setPerM] = useState('v');         // measure the Day · Week · Month section opens with
   const [cat0, setCat0] = useState(null);       // category the Categories section opens with
@@ -172,7 +171,7 @@ export default function YouTube({ meta }) {
       <div className="banner yt-banner">
         <div>
           <div className="banner-eyebrow"><YtLogo size={16} /> {tx(lang, 'YouTube · Hindi news', 'यूट्यूब · हिंदी न्यूज़')}</div>
-          <h1 className="banner-title">{tx(lang, 'YouTube Analysis', 'यूट्यूब विश्लेषण')}</h1>
+          <h1 className="banner-title">{only === 'ask' ? tx(lang, 'Ask AI', 'AI से पूछें') : tx(lang, 'YouTube Analysis', 'यूट्यूब विश्लेषण')}</h1>
           <div className="banner-sub">
             <b>{P}</b> {tx(lang, 'vs', 'बनाम')} {M.names.length - 1} {tx(lang, 'channels', 'चैनल')} · {dayLabel(M.start, lang)} – {dayLabel(M.end, lang, { day: 'numeric', month: 'short', year: 'numeric' })}
             {' · '}{tx(lang, 'all times in IST', 'सभी समय IST में')}
@@ -198,13 +197,13 @@ export default function YouTube({ meta }) {
           <b style={{ color: RED }}>{P}</b>
         </div>
       </div>
-      <Rivals model={model} on={new Set([...on].filter(n => n !== P))} setOn={s => setOn(new Set([...s, P]))} />
+      {!only && <Rivals model={model} on={new Set([...on].filter(n => n !== P))} setOn={s => setOn(new Set([...s, P]))} />}
 
-      <div className="sectabs" role="tablist">
+      {!only && <><div className="sectabs" role="tablist">
         {SECTIONS.map(([id, en, hi]) => <button key={id} role="tab" aria-selected={sec === id} className={'tab-' + id + ' tip'} data-tip={HELP[id]?.[lang === 'hi' ? 1 : 0]} onClick={() => open(id)}>
           {FMT[id] && <i className="tab-dot" style={{ background: FMT[id][2] }} />}{lang === 'hi' ? hi : en}</button>)}
       </div>
-      {HELP[sec] && <div className="tab-help"><b>ⓘ</b> {HELP[sec][lang === 'hi' ? 1 : 0]}</div>}
+      {HELP[sec] && <div className="tab-help"><b>ⓘ</b> {HELP[sec][lang === 'hi' ? 1 : 0]}</div>}</>}
       {sec === 'overview' && <SimpleDashboard Ms={Ms} d={d} open={open} range={range} />}
       {sec === 'length' && <LengthTab Ms={Ms} d={d} />}
       {sec === 'daily' && <DailyTab Ms={Ms} />}

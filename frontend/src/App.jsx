@@ -56,7 +56,8 @@ function Shell() {
   const seg = first === 'analysis' || first === 'trends' || first === 'scoreboard' ? parts[1] : first === 'platform' ? parts[2] : null;
   let page;
   if (!meta) page = <div className="loading">…</div>;
-  else if (first === 'youtube') page = <YouTube meta={meta} />;
+  else if (first === 'ask') page = <YouTube key="ask" meta={meta} only="ask" />;
+  else if (first === 'youtube') page = <YouTube key="yt" meta={meta} />;
   else if (first === 'youtube-upload') page = <YtUpload />;
   else if (first === 'uploads') page = <History onChanged={refresh} />;
   else if (first === 'sets') page = <Sets />;

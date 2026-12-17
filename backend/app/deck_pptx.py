@@ -131,6 +131,15 @@ def _fmt(unit):
     return {"M": '#,##0.0"M"', "K": '#,##0.0"K"', "%": '0.0"%"'}.get(unit, "#,##0")
 
 
+def _hide_label(point):
+    """No label on this point (a <c:delete/> label: respected by PowerPoint and LibreOffice alike)."""
+    dlbl = point.data_label._get_or_add_dLbl()
+    for child in list(dlbl):
+        if child.tag != qn("c:idx"):
+            dlbl.remove(child)
+    dlbl.append(dlbl.makeelement(qn("c:delete"), {"val": "1"}))
+
+
 def chart(slide, c, x, y, w, h):
     kind = c["type"]
     cd = CategoryChartData()
@@ -219,8 +228,7 @@ def chart(slide, c, x, y, w, h):
             for i, v in enumerate(spec["values"]):
                 share = (v or 0) / (tot[i] or 1) if kind == "stacked100_bar" else (v or 0) / big
                 if share < (0.07 if kind == "stacked100_bar" else 0.05):
-                    s.points[i].data_label.has_text_frame = True
-                    s.points[i].data_label.text_frame.text = ""
+                    _hide_label(s.points[i])
     if kind == "column" and not multi:
         plot.has_data_labels = True
         plot.data_labels.number_format, plot.data_labels.number_format_is_linked = _fmt(c.get("unit")), False
