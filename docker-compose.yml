@@ -23,6 +23,11 @@ services:
       # YouTube Data API key for the Shorts (vertical video) check. Put YT_API_KEY=... in a .env file
       # next to this file (never committed); Docker Compose reads it from there.
       YT_API_KEY: ${YT_API_KEY:-}
+      # Ask AI: the local model runs in Ollama on this computer (nothing is sent outside it).
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db: { condition: service_healthy }
 

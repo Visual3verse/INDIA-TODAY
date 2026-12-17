@@ -300,3 +300,39 @@ def test_shorts_check(client, monkeypatch):
     st = client.get("/api/yt/shapes").json()
     assert st["error"] is None and st["unchecked"] == 0 and len(calls) == 2
     assert SH.video_id("https://youtu.be/N4pnAdZNejk") == "N4pnAdZNejk" and SH.video_id("https://www.youtube.com/shorts/N4pnAdZNejk") == "N4pnAdZNejk"
+
+
+def test_ask(client, monkeypatch):
+    """Ask AI: the model's plan is checked and corrected, the numbers come from the data (model replaced by a fake here)."""
+    from datetime import date
+    from app import ask as A
+    for u in client.get("/api/yt/uploads").json():
+        client.delete(f"/api/yt/uploads/{u['id']}")
+    f = make_file({"Aaj Tak": [("Aaj Tak (IN)", "https://y/q1", "Murder case: police arrest", 900, 9, 1, 40, "2026-11-01T05:00:00Z", 1),
+                               ("Aaj Tak (IN)", "https://y/q2", "Cricket match result", 100, 1, 0, 30, "2026-11-02T05:00:00Z", 1)],
+                   "ABP": [("ABP News (IN)", "https://y/q3", "Murder in Delhi", 500, 5, 0, 20, "2026-11-01T06:00:00Z", 1)]})
+    assert client.post("/api/yt/upload", files={"file": ("q.xlsx", f)}).status_code == 200
+    calls = []
+
+    def fake(messages, fmt=None, **kw):
+        calls.append(fmt is not None)
+        if fmt is not None:   # the plan: the model forgot the crime filter and picked a wrong chart
+            return '{"mode":"aggregate","metric":"views","group_by":["channel"],"formats":["video"],"chart":"pie","title":"Crime views","limit":99999}'
+        return "ABP News is ahead."
+    monkeypatch.setattr(A, "_llm", fake)
+    r = client.post("/api/yt/ask", json={"question": "Which channel got the most views on crime videos?", "lang": "en"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["plan"]["categories"] == ["crime"] and j["plan"]["formats"] == [] and j["plan"]["limit"] == 200   # corrected from the question
+    assert [(x["x"], x["value"]) for x in j["result"]["rows"]] == [("Aaj Tak", 900), ("ABP News", 500)]
+    assert j["answer"] == "ABP News is ahead." and j["by_ai"] and calls == [True, False]
+    assert any("Aaj Tak" in a for a, _ in j["facts"]) or any(k == "Highest" for k, _ in j["facts"])
+    # every day + two channels -> day, then channel
+    pl = A.clean_plan({"metric": "posts", "group_by": ["channel"], "chart": "bar", "title": "t"}, "aaj tak vs abp news every day",
+                      ["ABP News", "Aaj Tak"], date(2026, 11, 1), date(2026, 11, 30))
+    assert pl["group_by"] == ["day", "channel"] and pl["chart"] == "line" and set(pl["channels"]) == {"Aaj Tak", "ABP News"}
+
+    def broken(*a, **k):
+        raise OSError("no ollama")
+    monkeypatch.setattr(A, "_llm", broken)
+    assert client.post("/api/yt/ask", json={"question": "anything"}).status_code == 503

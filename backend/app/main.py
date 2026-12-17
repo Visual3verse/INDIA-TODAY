@@ -388,7 +388,9 @@ app.include_router(YT.SH.router)
 from . import viral as VIRAL
 app.include_router(VIRAL.router)
 from . import market as MARKET
+from . import ask as ASK
 app.include_router(MARKET.router)
+app.include_router(ASK.router)
 
 
 # ---------- one-service hosting (Render) ----------
