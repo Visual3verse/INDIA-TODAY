@@ -162,6 +162,15 @@ def test_upload_and_analysis(client):
     assert client.get("/api/yt/videos?weekday=0").json()["total"] == 2           # Mon 2 Nov: a2 and b2
     assert client.get("/api/yt/videos?fmt=short&start=2026-11-02&end=2026-11-02").json()["total"] == 2
 
+    mk = client.get("/api/yt/market").json()                         # Insights: market, timing and the strategy
+    assert mk["channel"] == "Aaj Tak" and mk["channels"] == ["ABP News", "Aaj Tak"]
+    assert mk["typewins"]["live"]["rows"]["Aaj Tak"]["n"] == 1 and mk["typewins"]["live"]["leader"] == "Aaj Tak"
+    assert mk["typewins"]["regular"]["rows"]["ABP News"]["med"] == 2000
+    assert mk["concentration"]["Aaj Tak"]["n"] == 3 and round(mk["concentration"]["__all__"]["top1"], 1) == round(5000 / 7900 * 100, 1)
+    assert sum(x["total"] for x in mk["daily"]) == 7900 and len(mk["hours"]) == 24 and len(mk["weekdays"]) == 7
+    assert set(mk["strategy"]) == {"glance", "swot", "stop", "rules", "steps"}
+    assert {g["type"] for g in mk["strategy"]["glance"]} == {"short", "regular", "live"}
+
     assert client.post("/api/yt/upload", files={"file": ("x.csv", b"a,b")}).status_code == 400
     client.delete(f"/api/yt/uploads/{ups[0]['id']}")
     assert len(client.get("/api/yt/uploads").json()) == 1

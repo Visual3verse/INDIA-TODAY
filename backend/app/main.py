@@ -29,6 +29,8 @@ MAX_UPLOAD = 50 * 1024 * 1024
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_database()
+    if os.environ.get("WARM_ANALYSIS", "1") == "1" and not os.environ.get("DATABASE_URL", "").startswith("sqlite"):
+        MARKET.warm()
     yield
 
 
@@ -385,6 +387,8 @@ app.include_router(YT.router)
 app.include_router(YT.SH.router)
 from . import viral as VIRAL
 app.include_router(VIRAL.router)
+from . import market as MARKET
+app.include_router(MARKET.router)
 
 
 # ---------- one-service hosting (Render) ----------

@@ -14,6 +14,7 @@ import { DrillProvider, useDrill } from './YtDrill.jsx';
 import KindsTab from './YtKinds.jsx';
 import LocalTab from './YtLocal.jsx';
 import ViralTab from './YtViral.jsx';
+import InsightsTab from './YtInsights.jsx';
 import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab, ViewsNumbers, setPeriodDays } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
@@ -34,6 +35,7 @@ export const FMTS = ['short', 'video', 'live'];
 const RIVAL = '#111111', TYPICAL = '#9CA3AF', RIVAL_BAR = '#52525B';
 const SECTIONS = [
   ['overview', 'Dashboard', 'डैशबोर्ड'],
+  ['insights', 'Insights', 'इनसाइट्स'],
   ['short', 'Shorts', 'शॉर्ट्स'],
   ['video', 'Long form', 'लंबे वीडियो'],
   ['live', 'Live', 'लाइव'],
@@ -46,6 +48,7 @@ const SECTIONS = [
 /** What each tab means: shown on hover and under the tabs. */
 const HELP = {
   overview: ['The whole picture: overall trend of every channel, our posts by type, and Shorts, Long form and Live side by side.', 'पूरी तस्वीर: हर चैनल का कुल रुझान, प्रकार के हिसाब से हमारी पोस्ट, और शॉर्ट्स, लंबे वीडियो व लाइव साथ-साथ।'],
+  insights: ['The market and what Aaj Tak should do: who wins each video type, topic and programme lift, big days, speed on breaking news, festivals, SWOT and first steps.', 'बाज़ार और आज तक को क्या करना चाहिए: हर वीडियो प्रकार में कौन आगे, विषय और कार्यक्रम की लिफ़्ट, बड़े दिन, ब्रेकिंग न्यूज़ पर रफ़्तार, त्योहार, SWOT और पहले कदम।'],
   short: ['Only Shorts: vertical videos (checked with YouTube). Every number here counts Shorts alone.', 'सिर्फ़ शॉर्ट्स: वर्टिकल वीडियो (YouTube से जाँचे)। यहाँ हर आँकड़ा सिर्फ़ शॉर्ट्स का है।'],
   video: ['Only Long form: horizontal uploads and premieres. Live streams are never counted here.', 'सिर्फ़ लंबे वीडियो: हॉरिज़ॉन्टल अपलोड और प्रीमियर। लाइव स्ट्रीम यहाँ कभी नहीं गिनी जातीं।'],
   live: ['Only Live: live streams, whether kept on the channel afterwards or not.', 'सिर्फ़ लाइव: लाइव स्ट्रीम, चाहे बाद में चैनल पर रखी गई हों या नहीं।'],
@@ -201,6 +204,7 @@ export default function YouTube({ meta }) {
       {sec === 'kinds' && <KindsTab d={d} Ms={Ms} />}
       {sec === 'local' && <LocalTab d={d} Ms={Ms} />}
       {sec === 'viral' && <ViralTab range={range} d={d} P={P} />}
+      {sec === 'insights' && <InsightsTab range={range} P={P} />}
       {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </DrillProvider>
   );

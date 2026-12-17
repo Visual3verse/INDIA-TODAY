@@ -44,6 +44,41 @@ def words(title: str) -> set[str]:
     return {w for w in _WORD.findall(t) if w not in STOP and len(w) >= 3 and not w.isdigit()}
 
 
+def find_stories(rows, seeds: int = 300):
+    """[(seed index, member indices, distinctive words)] for the biggest videos, biggest first (see module notes)."""
+    W = [words(r.title) for r in rows]
+    df = Counter(w for ws in W for w in ws)
+    n_docs = len(rows)
+    rare_max = max(30, int(n_docs * 0.004))            # a distinctive word is in at most ~0.4% of titles
+    idf = {w: math.log(n_docs / c) for w, c in df.items()}
+    index = defaultdict(list)
+    for i, ws in enumerate(W):
+        for w in ws:
+            if 3 <= df[w] <= rare_max:
+                index[w].append(i)
+    order = sorted(range(n_docs), key=lambda i: rows[i].views, reverse=True)
+    taken = set()
+    out = []
+    for i in order[:max(20, min(seeds, 1000))]:
+        if i in taken:
+            continue
+        sig = sorted((w for w in W[i] if 3 <= df[w] <= rare_max), key=lambda w: -idf[w])[:6]
+        if len(sig) < 2:
+            continue
+        t0 = rows[i].published
+        hits = Counter()
+        for w in sig:
+            for j in index[w]:
+                hits[j] += 1
+        members = [j for j, c in hits.items() if c >= 2 and abs((rows[j].published - t0).total_seconds()) <= 3 * 86400]
+        if i not in members:
+            members.append(i)
+        members = [j for j in members if j not in taken] or [i]
+        taken.update(members)
+        out.append((i, members, sig))
+    return out
+
+
 @router.get("/viral")
 def viral(start: str | None = None, end: str | None = None, fmt: str = "", seeds: int = 300, channel: str = "Aaj Tak",
           db: Session = Depends(get_db)):
@@ -61,35 +96,8 @@ def viral(start: str | None = None, end: str | None = None, fmt: str = "", seeds
     rows = db.execute(q).all()
     if not rows:
         return {"empty": True}
-    W = [words(r.title) for r in rows]
-    df = Counter(w for ws in W for w in ws)
-    n_docs = len(rows)
-    rare_max = max(30, int(n_docs * 0.004))            # a distinctive word is in at most ~0.4% of titles
-    idf = {w: math.log(n_docs / c) for w, c in df.items()}
-    index = defaultdict(list)
-    for i, ws in enumerate(W):
-        for w in ws:
-            if 3 <= df[w] <= rare_max:
-                index[w].append(i)
-    order = sorted(range(n_docs), key=lambda i: rows[i].views, reverse=True)
-    taken = set()
     stories = []
-    for i in order[:max(20, min(seeds, 1000))]:
-        if i in taken:
-            continue
-        sig = sorted((w for w in W[i] if 3 <= df[w] <= rare_max), key=lambda w: -idf[w])[:6]
-        if len(sig) < 2:
-            continue
-        t0 = rows[i].published
-        hits = Counter()
-        for w in sig:
-            for j in index[w]:
-                hits[j] += 1
-        members = [j for j, c in hits.items() if c >= 2 and abs((rows[j].published - t0).total_seconds()) <= 3 * 86400]
-        if i not in members:
-            members.append(i)
-        members = [j for j in members if j not in taken] or [i]
-        taken.update(members)
+    for i, members, sig in find_stories(rows, seeds):
         per = {}
         for j in members:
             r = rows[j]
