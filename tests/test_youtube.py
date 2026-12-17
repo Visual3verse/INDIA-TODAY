@@ -336,3 +336,26 @@ def test_ask(client, monkeypatch):
         raise OSError("no ollama")
     monkeypatch.setattr(A, "_llm", broken)
     assert client.post("/api/yt/ask", json={"question": "anything"}).status_code == 503
+
+
+def test_deck(client):
+    """One-click presentation: the slides as data and the same slides as a PowerPoint file."""
+    for u in client.get("/api/yt/uploads").json():
+        client.delete(f"/api/yt/uploads/{u['id']}")
+    rows = []
+    for i in range(12):
+        rows.append(("Aaj Tak (IN)", f"https://y/d{i}", f"Trump news {i} #shorts", 1000 * (i + 1), 10, 1, 20 + i, f"2026-11-0{1 + i % 5}T0{i % 9}:00:00Z", 1))
+    f = make_file({"Aaj Tak": rows, "ABP": [("ABP News (IN)", f"https://y/e{i}", f"Trump story {i}", 5000 + i, 5, 0, 300, f"2026-11-0{1 + i % 5}T10:00:00Z", 1) for i in range(8)]})
+    assert client.post("/api/yt/upload", files={"file": ("d.xlsx", f)}).status_code == 200
+    r = client.get("/api/yt/deck?keywords=Trump|US President")
+    assert r.status_code == 200, r.text
+    spec = r.json()
+    types = [s["type"] for s in spec["slides"]]
+    assert types[0] == "cover" and "summary" in types and "swot" in types and types.count("section") >= 4
+    kw = [s for s in spec["slides"] if s.get("section") == "Keywords"]
+    assert kw and "TRUMP" in kw[0]["title"] and kw[0]["chart"]["categories"][0] == "Aaj Tak"   # 66K vs 40K views
+    p = client.get("/api/yt/deck.pptx?keywords=Trump|US President")
+    assert p.status_code == 200 and p.headers["content-type"].startswith("application/vnd.openxmlformats")
+    from pptx import Presentation
+    deck = Presentation(io.BytesIO(p.content))
+    assert len(deck.slides) == len(spec["slides"])

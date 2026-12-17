@@ -72,11 +72,74 @@ CAT_WORDS = {   # words in a question -> category
 }
 
 
+MONTHS = {"jan": 1, "january": 1, "जनवरी": 1, "feb": 2, "february": 2, "फरवरी": 2, "फ़रवरी": 2, "mar": 3, "march": 3, "मार्च": 3,
+          "apr": 4, "april": 4, "अप्रैल": 4, "may": 5, "मई": 5, "jun": 6, "june": 6, "जून": 6, "jul": 7, "july": 7, "जुलाई": 7,
+          "aug": 8, "august": 8, "अगस्त": 8, "sep": 9, "sept": 9, "september": 9, "सितंबर": 9, "oct": 10, "october": 10, "अक्टूबर": 10,
+          "nov": 11, "november": 11, "नवंबर": 11, "नवम्बर": 11, "dec": 12, "december": 12, "दिसंबर": 12, "दिसम्बर": 12}
+WEEKDAY_WORDS = {0: ("monday", "सोमवार"), 1: ("tuesday", "मंगलवार"), 2: ("wednesday", "बुधवार"), 3: ("thursday", "गुरुवार"), 4: ("friday", "शुक्रवार"),
+                 5: ("saturday", "शनिवार"), 6: ("sunday", "रविवार")}
+KIND_WORDS = {"premiere": ("premiere", "प्रीमियर"), "upload": ("normal upload", "regular upload", "सामान्य अपलोड"), "stream": ("kept as video", "saved live", "live kept"),
+              "nosave": ("not saved", "nosave", "सेव नहीं")}
+TIME_WORDS = {"hour": ("hour", "hourly", "time", "when", "घंटे", "घंटा", "समय", "कब", "बजे"), "day": ("day", "daily", "date", "trend", "दिन", "रोज", "रोज़", "तारीख"),
+              "week": ("week", "weekly", "हफ्ते", "हफ़्ते", "सप्ताह"), "month": ("month", "monthly", "महीने"), "weekday": ("weekday", "day of the week", "which day", "किस दिन"),
+              "length": ("length", "duration", "long are", "seconds", "लंबाई", "सेकंड")}
+METRIC_WORDS = {"likes": ("like", "लाइक"), "comments": ("comment", "कमेंट"), "posts": ("how many video", "how many post", "uploads", "number of video", "count", "कितने वीडियो", "कितनी पोस्ट", "पोस्ट"),
+                "views_per_post": ("per post", "per video", "per short", "average", "avg", "प्रति", "औसत"), "views": ("view", "व्यूज़", "व्यूज", "देखा")}
+EXPLAIN_WORDS = ("why", "should", "behind", "lagging", "losing", "how to", "how can", "improve", "lacking", "lag", "weak", "strength", "strategy", "suggest", "recommend", "advice", "what to do",
+                 "grow", "increase", "better", "problem", "missing", "क्यों", "क्या करें", "क्या करना", "सुधार", "कैसे बढ़", "रणनीति", "कमज़ोर", "कमजोर", "सुझाव")
+FOLLOW_WORDS = ("and ", "what about", "same for", "how about", "also ", "now for", "instead", "और ", "उसी", "वही", "अब ")
+
+
+def has(q, words):
+    """English words match as whole words (plural allowed: like/likes, but week does not match weekends); Hindi as text."""
+    for w in words:
+        if w.isascii() and w.strip():
+            if re.search(r"(?<![a-z0-9])" + re.escape(w.strip()) + r"(?:s|es)?(?![a-z0-9])", q):
+                return True
+        elif w in q:
+            return True
+    return False
+
+
+def question_dates(q: str, lo: date, hi: date):
+    """Dates named in the question, inside the data. Relative words count back from the latest day of data."""
+    import re as _re
+    from datetime import timedelta as _td
+    found = []
+    for m in _re.finditer(r"(20\d\d)-(\d\d)-(\d\d)", q):
+        found.append(date(int(m[1]), int(m[2]), int(m[3])))
+    mon = "|".join(sorted(MONTHS, key=len, reverse=True))
+    for m in _re.finditer(rf"(\d{{1,2}})(?:st|nd|rd|th)?\s*(?:of\s+)?({mon})\b|({mon})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", q):
+        d, mo = (m[1], m[2]) if m[1] else (m[4], m[3])
+        for y in (hi.year, lo.year, hi.year - 1):
+            try:
+                x = date(y, MONTHS[mo], int(d))
+            except ValueError:
+                continue
+            if lo <= x <= hi:
+                found.append(x); break
+    if found:
+        return min(found), max(found)
+    n = _re.search(r"(?:last|past|पिछले)\s+(\d{1,3})\s*(?:days|day|दिन)", q)
+    if n:
+        return max(lo, hi - _td(days=int(n[1]) - 1)), hi
+    if has(q, ("yesterday", "कल ")):
+        return hi - _td(days=1), hi - _td(days=1)
+    if has(q, ("today", "आज के दिन")):
+        return hi, hi
+    if has(q, ("this week", "last week", "past week", "इस हफ्ते", "इस हफ़्ते", "पिछले हफ्ते", "पिछले हफ़्ते")):
+        return max(lo, hi - _td(days=6)), hi
+    if has(q, ("first week", "पहले हफ्ते", "पहले हफ़्ते")):
+        return lo, min(hi, lo + _td(days=6))
+    return None
+
+
 class Ask(BaseModel):
     question: str
     lang: str = "en"
     start: str | None = None
     end: str | None = None
+    history: list[dict] = []          # the previous question and its plan, for follow-ups
 
 
 # ---------------- the model ----------------
@@ -150,15 +213,26 @@ def status():
 
 # ---------------- checking the plan ----------------
 def _find_channels(q, channels):
+    """Channels named in the question, typos included (aaj tk, nws18, abp nws …)."""
+    import difflib
     t = " " + q.lower() + " "
     found = []
     for alias, ch in CH_ALIASES.items():
         if alias in t and ch in channels and ch not in found:
             found.append(ch)
+    words = re.findall(r"[a-z0-9]+|[\u0900-\u097f]+", t)
+    grams = words + [" ".join(words[i:i + 2]) for i in range(len(words) - 1)]
+    keys = list(CH_ALIASES)
+    for g in grams:
+        if len(g) < 4 or g in ("news", "live", "india", "video", "videos", "views"):
+            continue
+        m = difflib.get_close_matches(g, keys, n=1, cutoff=0.8)
+        if m and CH_ALIASES[m[0]] in channels and CH_ALIASES[m[0]] not in found:
+            found.append(CH_ALIASES[m[0]])
     return found
 
 
-def clean_plan(p: dict, question: str, channels: list[str], start: date, end: date) -> dict:
+def clean_plan(p: dict, question: str, channels: list[str], start: date, end: date, prev_q: str = "") -> dict:
     """Keep only known values, then correct the plan with what the question itself says."""
     q = question.lower()
     keep = lambda xs, ok: [x for x in (xs or []) if x in ok]
@@ -188,21 +262,55 @@ def clean_plan(p: dict, question: str, channels: list[str], start: date, end: da
             out[k] = min(max(d, start), end).isoformat()
         except ValueError:
             out[k] = dflt.isoformat()
-    # --- what the question itself says ---
-    named = _find_channels(q, channels)
+    # --- what the question itself says (a follow-up also counts the previous question's words) ---
+    ctx = q + " " + (prev_q or "").lower()
+    named = _find_channels(q, channels) or (_find_channels((prev_q or "").lower(), channels) if prev_q else [])
     if named and not out["channels"]:
         out["channels"] = named
     if named:
         out["channels"] = [c for c in out["channels"] if c in named] or named
-    fmt_words = {"short": ("short", "शॉर्ट"), "live": ("live", "लाइव"), "video": ("long", "लंबे", "लंबी", "regular", "सामान्य वीडियो", "premiere", "प्रीमियर")}
-    said = [f for f, ws in fmt_words.items() if any(w in q for w in ws)]
-    out["formats"] = [] if "format" in out["group_by"] else ([f for f in out["formats"] if f in said] or said)
-    cats = list(dict.fromkeys(c for w, c in CAT_WORDS.items() if w in q))
-    if cats and not out["categories"] and "category" not in out["group_by"]:
-        out["categories"] = cats[:2]
-    tc = out["title_contains"].lower()
-    if tc and (any(a in tc or tc in a for a in CH_ALIASES) or any(w in tc for w in CAT_WORDS) or tc in q and len(tc) < 4):
-        out["title_contains"] = ""
+    fmt_words = {"short": ("short", "शॉर्ट"), "live": ("live", "लाइव"), "video": ("long", "लंबे", "लंबी", "regular", "सामान्य वीडियो", "vod", "premiere", "प्रीमियर")}
+    said = [f for f, ws in fmt_words.items() if any(w in ctx for w in ws)]
+    out["formats"] = said                                                  # only formats the question names (kept even when grouping by format)
+    cats = list(dict.fromkeys(c for w, c in CAT_WORDS.items() if w in ctx))
+    out["categories"] = [] if "category" in out["group_by"] else cats[:2]  # only categories the question names
+    if "part" not in out["group_by"] and not any(k in ctx for k in out["parts"]):
+        out["parts"] = []
+    out["weekdays"] = [d for d, ws in WEEKDAY_WORDS.items() if has(ctx, ws)] or ([5, 6] if "weekend" in ctx or "सप्ताहांत" in ctx else [])
+    out["published_as"] = [k for k, ws in KIND_WORDS.items() if has(ctx, ws)]
+    if not has(ctx, ("hour", "बजे", "am", "pm", "morning", "evening", "night", "सुबह", "शाम", "रात")):
+        out["hour_from"] = out["hour_to"] = None
+    if not has(ctx, ("second", "minute", "sec", "min", "सेकंड", "मिनट", "length", "लंबाई")):
+        out["min_length_s"] = out["max_length_s"] = None
+    if not out["title_contains"]:
+        km = re.search(r"(?:covered|cover|coverage of|about|regarding|related to|mention(?:ed|ing)?|keyword|on the topic of)\s+([a-z\u0900-\u097f][\w\u0900-\u097f-]{2,})", q) \
+            or re.search(r"([\u0900-\u097f]{3,})\s+(?:पर|के बारे में|की खबर|से जुड़)", q)
+        if km and not _find_channels(km.group(1), channels) and km.group(1) not in CAT_WORDS and km.group(1) not in ("the", "most", "which", "what", "this", "last", "मुद्दे", "विषय"):
+            out["title_contains"] = km.group(1)
+    tc = out["title_contains"].lower().strip()
+    if tc and (tc not in ctx or any(a in tc or tc in a for a in CH_ALIASES) or any(w in tc for w in CAT_WORDS) or len(tc) < 3):
+        out["title_contains"] = ""                                          # only a word that is really in the question
+    who = has(q, ("who", "which channel", "कौन", "किस चैनल", "किसने"))
+    if out["title_contains"] and who:
+        out["group_by"] = ["channel"]
+        if not has(q, ("post", "video", "upload", "पोस्ट", "वीडियो")):
+            out["metric"] = "views"
+    # rank / position questions: every channel, so our place can be read
+    if has(q, ("rank", "position", "where do we stand", "where does", "compared to others", "रैंक", "स्थान", "नंबर पर")):
+        out["group_by"], out["mode"] = ["channel"], "aggregate"
+        out["formats"] = said
+        if len(named) <= 1:
+            out["channels"] = []
+    # time groupings only when the question talks about time
+    allowed = {g for g, ws in TIME_WORDS.items() if has(ctx, ws)}
+    out["group_by"] = [g for g in out["group_by"] if g not in TIME_GROUPS or g in allowed or (g == "day" and "week" in allowed)]
+    # "best time to post": typical views by hour (or by weekday)
+    if has(q, ("best time", "when to post", "when should", "best hour", "best day", "कब पोस्ट", "किस समय", "सबसे अच्छा समय")):
+        out["metric"] = "median_views"
+        out["group_by"] = ["weekday"] if has(q, ("day", "दिन")) and not has(q, ("time", "hour", "समय", "घंटे")) else ["hour"]
+    mw = [m for m, ws in METRIC_WORDS.items() if has(q, ws)]
+    if mw and out["metric"] not in mw and out["metric"] not in ("median_views", "share_100k", "likes_per_post", "comments_per_post") and not prev_q:
+        out["metric"] = "views_per_post" if "views_per_post" in mw else mw[0]
     if any(w in q for w in ("every day", "daily", "day by day", "per day", "हर दिन", "रोज़", "रोजाना", "रोज़ाना", "दिन-ब-दिन", "दिन के हिसाब")) and not set(out["group_by"]) & TIME_GROUPS:
         out["group_by"] = ["day"] + out["group_by"][:1]
     if any(w in q for w in ("by hour", "hourly", "each hour", "घंटे")) and "hour" not in out["group_by"]:
@@ -215,11 +323,14 @@ def clean_plan(p: dict, question: str, channels: list[str], start: date, end: da
         out["chart"] = "line"
     if out["chart"] == "pie" and len(out["group_by"]) > 1:
         out["chart"] = "bar"
-    if "format" in out["group_by"]:
-        out["formats"] = []
     if out["mode"] == "videos":
         out["group_by"], out["chart"] = [], "table"
         out["limit"] = out["limit"] or 20
+        if out["metric"] not in ("views", "likes", "comments", "actions"):
+            out["metric"] = "views"
+    # two or more channels and nothing else asked: a side-by-side comparison of every measure
+    if len(out["channels"]) >= 2 and out["mode"] == "aggregate" and set(out["group_by"]) <= {"channel"} and not allowed and not has(q, ("top", "biggest", "सबसे बड़े")):
+        out["mode"] = "compare"
     return out
 
 
@@ -297,7 +408,37 @@ def value(metric, o):
     if metric == "share_100k": return round(sum(v >= 100_000 for v in o["vs"]) / n * 100, 2) if n else None
 
 
+def run_compare(pl, db, lang="en"):
+    """Every measure side by side for the named channels, overall and per format."""
+    w = _filters(pl)
+    agg = defaultdict(lambda: {"n": 0, "views": 0, "likes": 0, "comments": 0, "vs": []})
+    for r in db.execute(select(YtVideo.channel, YtVideo.fmt, YtVideo.views, YtVideo.likes, YtVideo.comments).where(*w)):
+        for k in ((r.channel, "all"), (r.channel, r.fmt)):
+            o = agg[k]
+            o["n"] += 1; o["views"] += r.views; o["likes"] += r.likes; o["comments"] += r.comments; o["vs"].append(r.views)
+    chans = pl["channels"]
+    i = 1 if lang == "hi" else 0
+    ms = ["posts", "views", "likes", "comments", "views_per_post", "median_views", "share_100k"]
+    rows = []
+    for m in ms:
+        row = {"x": METRICS[m][i], "key": m}
+        for c in chans:
+            row[c] = value(m, agg[(c, "all")]) if agg.get((c, "all")) else None
+        rows.append(row)
+    fmt_rows = []
+    for f in ("short", "video", "live"):
+        row = {"x": FORMATS[f][i], "key": f}
+        for c in chans:
+            row[c] = agg[(c, f)]["views"] if (c, f) in agg else 0
+        fmt_rows.append(row)
+    return {"kind": "compare", "rows": rows, "chart_rows": fmt_rows, "series": chans, "series_keys": chans,
+            "n_videos": sum(agg[(c, "all")]["n"] for c in chans if (c, "all") in agg),
+            "x_label": "Measure" if i == 0 else "पैमाना", "metric_label": "Views by format" if i == 0 else "फ़ॉर्मेट के हिसाब से व्यूज़"}
+
+
 def run_plan(pl, db, lang="en"):
+    if pl["mode"] == "compare":
+        return run_compare(pl, db, lang)
     w = _filters(pl)
     if pl["mode"] == "videos":
         order = {"views": YtVideo.views, "likes": YtVideo.likes, "comments": YtVideo.comments, "actions": YtVideo.likes + YtVideo.comments}.get(pl["metric"], YtVideo.views)
@@ -392,6 +533,15 @@ def facts(pl, res, lang, us="Aaj Tak"):
         for i, v in enumerate(res["rows"][:3]):
             F.append((f"#{i + 1} by {pl['metric']}", f"#{i + 1}", f"{v['channel']}: {v['title'][:70]} ({short(v['views'])} views)"))
         return [(b if hi else a, c) for a, b, c in F]
+    if res["kind"] == "compare":
+        for r in res["rows"]:
+            vals = {c: r[c] for c in res["series"] if r.get(c) is not None}
+            if len(vals) >= 2:
+                lead = max(vals, key=vals.get)
+                rest = sorted(vals.values(), reverse=True)
+                F.append((r["x"], r["x"], f"{lead} {short(vals[lead])}" + "; " + "; ".join(f"{c} {short(v)}" for c, v in vals.items() if c != lead)
+                          + (f" ({vals[lead] / rest[1]:.1f}× the next)" if rest[1] else "")))
+        return [(b if hi else a, c) for a, b, c in F]
     rows, m = res["rows"], res["metric_label"]
     if not rows:
         return []
@@ -400,10 +550,15 @@ def facts(pl, res, lang, us="Aaj Tak"):
         vals = [(r["x"], r["value"]) for r in rows if r["value"] is not None]
         if not vals:
             return []
+        if pl["metric"] in ("posts", "views", "likes", "comments", "actions"):
+            tot = sum(v for _, v in vals)
+            F.append(("Total", "कुल", f"{tot:,}" + (f" ({short(tot)})" if tot >= 1e4 else "") + f" {res['metric_label'].lower()} · " + plan_text(pl, "en")))
         top, low = max(vals, key=lambda x: x[1]), min(vals, key=lambda x: x[1])
-        F += [("Highest", "सबसे ज़्यादा", f"{top[0]}: {short(top[1])}"), ("Lowest", "सबसे कम", f"{low[0]}: {short(low[1])}")]
-        avg = sum(v for _, v in vals) / len(vals)
-        F.append(("Average per " + res["x_label"].lower(), "औसत", short(avg)))
+        if len(vals) > 1:                       # one row: the total says it all
+            F += [("Highest", "सबसे ज़्यादा", f"{top[0]}: {short(top[1])}"), ("Lowest", "सबसे कम", f"{low[0]}: {short(low[1])}")]
+            if pl["metric"] in ("posts", "views", "likes", "comments", "actions"):
+                avg = sum(v for _, v in vals) / len(vals)
+                F.append(("Average per " + res["x_label"].lower(), "औसत", short(avg)))
         if timeline and len(vals) >= 2:
             a, b = vals[0][1], vals[-1][1]
             F.append(("First → last", "पहला → आख़िरी", f"{vals[0][0]} {short(a)} → {vals[-1][0]} {short(b)}" + (f" ({(b / a - 1) * 100:+.0f}%)" if a else "")))
@@ -455,9 +610,59 @@ def _ai_summary(question, pl, res, lang, F):
     lang_name = "Hindi (Devanagari script)" if lang == "hi" else "English"
     facts_txt = "\n".join(f"- {a}: {b}" for a, b in facts(pl, res, "en"))
     msg = [{"role": "system", "content": f"You are a data analyst for Aaj Tak, an Indian TV news channel. Answer the question in {lang_name}, in 2 to 3 short sentences. "
-            "Use ONLY the facts given; copy numbers exactly as written; do not calculate anything new; do not rank anything that is not ranked in the facts. No headings, no lists."},
+            "Use ONLY the facts given; copy numbers exactly as written; do not calculate anything new; do not rank anything that is not ranked in the facts. "
+            "The first sentence must answer exactly what was asked (for who / which / best: name the top one first). "
+            "For 'how many' or 'total' questions, answer first with the Total fact: it already applies every filter in the question (channel, format, dates, weekdays, premiere …). No headings, no lists."},
            {"role": "user", "content": f"Question: {question}\nWhat was measured: {plan_text(pl, 'en')}\nFacts (all correct):\n{facts_txt}"}]
     return _llm(msg, num_predict=200, timeout=120).strip()
+
+
+def insight_facts(db, pl, start, end, us="Aaj Tak"):
+    """For why / what-should questions: the findings of the Insights analysis that fit the question."""
+    from . import market as MK
+    m = MK.market(start, end, us, db)
+    st = m["strategy"]
+    want = {"short": ["short"], "video": ["regular", "premiere"], "live": ["live"]}
+    types = [t for f in (pl["formats"] or ["short", "video", "live"]) for t in want[f]]
+    F = []
+    for g in st["glance"]:
+        if g["type"] in types:
+            F.append((f"{MK.TN[g['type']][0]} now", g["now"][0]))
+            F.append((f"{MK.TN[g['type']][0]}: what to do", g["do"][0]))
+    for x in (m.get("measures") or []):
+        if x["type"] in types:
+            F.append((x["name"][0], f"{us} {x['ours']}{x['unit']}, best rival {x['best']} {x['best_v']}{x['unit']}, market {x['market']}{x['unit']} (#{x['rank']} of {x['of']})"))
+    if "short" in types:
+        sh = (m.get("lengths") or {}).get("short") or []
+        if sh:
+            F.append(("Shorts of 15 s or less", f"{sh[0]['share_n']}% of all Shorts but {sh[0]['share_v']}% of Shorts views; typical {short(sh[0]['med'])} views (ours {short(sh[0]['ours_med'])})"))
+        hs = m.get("hosts") or {}
+        if us in hs:
+            best = max((c for c in hs if c != us), key=lambda c: hs[c]["share"], default=None)
+            if best:
+                F.append(("Anchor/show-led Shorts", f"{best} {hs[best]['share']}% of its Shorts (lift {hs[best]['lift']}); {us} {hs[us]['share']}%"))
+    pools = m.get("pools") or []
+    if pools:
+        led = sum(1 for x in pools if x["lead"] == us)
+        F.append(("Big stories", f"{us} led {led} of the {len(pools)} biggest stories; ranked " + ", ".join(f"#{x['ours_rank']}" if x["ours_n"] else "missed" for x in pools[:6])))
+    for q_ in "WS":
+        for it in st["swot"][q_][:3]:
+            if it["type"] in types:
+                F.append(("Weakness" if q_ == "W" else "Strength", f"{it['t'][0]}: {it['e'][0]}"))
+    for it in st["stop"][:3]:
+        if it["type"] in types:
+            F.append(("Stop or move", f"{it['t'][0]}: {it['e'][0]}"))
+    for r in st["rules"][:2]:
+        F.append(("Timing", r[0]))
+    return F[:16]
+
+
+def _explain(question, pl, IF, lang):
+    lang_name = "Hindi (Devanagari script)" if lang == "hi" else "English"
+    msg = [{"role": "system", "content": f"You are a senior YouTube analyst advising Aaj Tak's editors. Answer in {lang_name}. First 2-3 sentences: the diagnosis (why), "
+            "then 'What to do:' with 2-3 concrete actions. Use ONLY the findings given; copy numbers exactly; no invented numbers; under 130 words."},
+           {"role": "user", "content": f"Question: {question}\nFindings from this period's data (all correct):\n" + "\n".join(f"- {a}: {b}" for a, b in IF)}]
+    return _llm(msg, num_predict=320, timeout=150).strip()
 
 
 @router.post("/ask")
@@ -471,22 +676,50 @@ def ask(body: Ask, db: Session = Depends(get_db)):
     s = date.fromisoformat(body.start) if body.start else lo
     e = date.fromisoformat(body.end) if body.end else hi
     channels = [c for (c,) in db.execute(select(YtVideo.channel).distinct().order_by(YtVideo.channel))]
+    prev = body.history[-1] if body.history else None
+    follow = bool(prev) and (len(q.split()) <= 8 and has(q.lower() + " ", FOLLOW_WORDS))
+    msgs = [{"role": "system", "content": _system(channels, s, e)}]
+    if follow:
+        msgs += [{"role": "user", "content": str(prev.get("question", ""))[:300]}, {"role": "assistant", "content": json.dumps(prev.get("plan", {}), ensure_ascii=False)[:1500]}]
+        q_for_model = f"Follow-up to the previous question; keep everything the same except what this asks: {q}"
+    else:
+        q_for_model = q
+    msgs.append({"role": "user", "content": q_for_model})
     try:
-        raw = _llm([{"role": "system", "content": _system(channels, s, e)}, {"role": "user", "content": q}], fmt=_schema(channels))
+        raw = _llm(msgs, fmt=_schema(channels))
         p = json.loads(raw)
     except Exception as ex:   # the model is not running, not installed or gave no JSON
         raise HTTPException(503, f"The AI model could not answer ({type(ex).__name__}). Is Ollama running with {MODEL}?")
-    pl = clean_plan(p, q, channels, s, e)
+    pl = clean_plan(p, q, channels, s, e, prev.get("question", "") if follow else "")
+    dts = question_dates(q.lower(), s, e)
+    if dts:
+        pl["start"], pl["end"] = dts[0].isoformat(), dts[1].isoformat()
+        if dts[0] == dts[1] and pl["group_by"][:1] == ["day"]:
+            pl["group_by"] = pl["group_by"][1:] or (["channel"] if len(pl["channels"]) != 1 else ["format"])
+            pl["chart"] = "bar"
+    explain = has(q.lower(), EXPLAIN_WORDS)
+    if explain:   # supporting chart: views per post by channel in the format asked about
+        pl.update(mode="aggregate", metric="views_per_post", group_by=["channel"], channels=[], chart="bar", limit=None,
+                  title=("Views per post by channel" + (" · " + ", ".join(FORMATS[f][0] for f in pl["formats"]) if pl["formats"] else "")))
     res = run_plan(pl, db, body.lang)
     F = facts(pl, res, body.lang)
-    try:
-        answer, by_ai = _ai_summary(q, pl, res, body.lang, F), True
-    except Exception:
-        answer, by_ai = _plain_summary(pl, res, body.lang), False
+    answer, by_ai = None, False
+    if explain:
+        try:
+            IF = insight_facts(db, pl, s.isoformat(), e.isoformat())
+            answer, by_ai = _explain(q, pl, IF, body.lang), True
+            F = [(a, b) for a, b in IF[:8]] + F[:3]
+        except Exception:
+            answer = None
+    if answer is None:
+        try:
+            answer, by_ai = _ai_summary(q, pl, res, body.lang, F), True
+        except Exception:
+            answer, by_ai = _plain_summary(pl, res, body.lang), False
     drill = {k: v for k, v in {"channel": pl["channels"][0] if len(pl["channels"]) == 1 else None,
                                "fmt": pl["formats"][0] if len(pl["formats"]) == 1 else None,
                                "topic": pl["categories"][0] if len(pl["categories"]) == 1 else None,
                                "sub": pl["parts"][0] if len(pl["parts"]) == 1 and len(pl["categories"]) == 1 else None,
                                "start": pl["start"], "end": pl["end"]}.items() if v}
     return {"question": q, "plan": pl, "plan_text": plan_text(pl, body.lang), "result": res, "answer": answer, "by_ai": by_ai,
-            "drill": drill, "facts": F, "model": MODEL, "group_labels": [GROUPS[g][1 if body.lang == "hi" else 0] for g in pl["group_by"]]}
+            "drill": drill, "facts": F, "model": MODEL, "explain": explain, "follow_up": follow, "group_labels": [GROUPS[g][1 if body.lang == "hi" else 0] for g in pl["group_by"]]}

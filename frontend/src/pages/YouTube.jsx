@@ -17,6 +17,7 @@ import LocalTab from './YtLocal.jsx';
 import ViralTab from './YtViral.jsx';
 import InsightsTab from './YtInsights.jsx';
 import AskTab from './YtAsk.jsx';
+import DeckTab from './YtDeck.jsx';
 import SimpleDashboard, { CategoryNumbers, DailyTab, FormatNumbers, LengthNumbers, LengthTab, ViewsNumbers, setPeriodDays } from './YtSimple.jsx';
 
 /* YouTube content analysis: one row per video in the uploaded file.
@@ -39,6 +40,7 @@ const SECTIONS = [
   ['overview', 'Dashboard', 'डैशबोर्ड'],
   ['insights', 'Insights', 'इनसाइट्स'],
   ['ask', 'Ask AI', 'AI से पूछें'],
+  ['deck', 'Presentation', 'प्रेज़ेंटेशन'],
   ['short', 'Shorts', 'शॉर्ट्स'],
   ['video', 'Long form', 'लंबे वीडियो'],
   ['live', 'Live', 'लाइव'],
@@ -52,6 +54,7 @@ const SECTIONS = [
 const HELP = {
   overview: ['The whole picture: overall trend of every channel, our posts by type, and Shorts, Long form and Live side by side.', 'पूरी तस्वीर: हर चैनल का कुल रुझान, प्रकार के हिसाब से हमारी पोस्ट, और शॉर्ट्स, लंबे वीडियो व लाइव साथ-साथ।'],
   insights: ['The market and what Aaj Tak should do: who wins each video type, topic and programme lift, big days, speed on breaking news, festivals, SWOT and first steps.', 'बाज़ार और आज तक को क्या करना चाहिए: हर वीडियो प्रकार में कौन आगे, विषय और कार्यक्रम की लिफ़्ट, बड़े दिन, ब्रेकिंग न्यूज़ पर रफ़्तार, त्योहार, SWOT और पहले कदम।'],
+  deck: ['One click builds the monthly review deck from the uploaded data: preview it here and download it as PowerPoint with editable charts.', 'एक क्लिक में अपलोड किए डेटा से मासिक समीक्षा प्रेज़ेंटेशन: यहाँ देखें और एडिट होने वाले चार्ट के साथ PowerPoint में डाउनलोड करें।'],
   ask: ['Type a question in English or Hindi and get an answer, a chart and the table behind it. A local AI model (Qwen3 4B) reads the question on this computer; the numbers come from the data.', 'अंग्रेज़ी या हिंदी में सवाल लिखें और जवाब, चार्ट और टेबल पाएँ। एक लोकल AI मॉडल (Qwen3 4B) इसी कंप्यूटर पर सवाल पढ़ता है; आँकड़े डेटा से आते हैं।'],
   short: ['Only Shorts: vertical videos (checked with YouTube). Every number here counts Shorts alone.', 'सिर्फ़ शॉर्ट्स: वर्टिकल वीडियो (YouTube से जाँचे)। यहाँ हर आँकड़ा सिर्फ़ शॉर्ट्स का है।'],
   video: ['Only Long form: horizontal uploads and premieres. Live streams are never counted here.', 'सिर्फ़ लंबे वीडियो: हॉरिज़ॉन्टल अपलोड और प्रीमियर। लाइव स्ट्रीम यहाँ कभी नहीं गिनी जातीं।'],
@@ -209,6 +212,7 @@ export default function YouTube({ meta }) {
       {sec === 'local' && <LocalTab d={d} Ms={Ms} />}
       {sec === 'viral' && <ViralTab range={range} d={d} P={P} />}
       {sec === 'ask' && <AskTab range={range} />}
+      {sec === 'deck' && <DeckTab range={range} />}
       {sec === 'insights' && <InsightsTab key={'in' + sub} range={range} P={P} sub0={sub} />}
       {FMTS.includes(sec) && <FormatPage key={sec} f={sec} M={Ms[sec]} d={d} on={on} range={range} sub={sub} setSub={setSub} perM={perM} cat0={cat0} open={open} />}
     </DrillProvider>

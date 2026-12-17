@@ -22,6 +22,10 @@ const EXAMPLES = [
   ['Which parts of politics get the most views per post?', 'राजनीति के किस हिस्से को प्रति पोस्ट सबसे ज़्यादा व्यूज़ मिले?'],
   ['Share of Shorts, Long form and Live in Aaj Tak posts', 'आज तक की पोस्ट में शॉर्ट्स, लंबे वीडियो और लाइव का हिस्सा'],
   ['Typical views by video length for Shorts', 'शॉर्ट्स में लंबाई के हिसाब से आम व्यूज़'],
+  ['Why is Aaj Tak behind in Shorts?', 'आज तक शॉर्ट्स में पीछे क्यों है?'],
+  ['Compare Aaj Tak with News18 India', 'आज तक और न्यूज़18 इंडिया की तुलना'],
+  ['How many videos did Aaj Tak post in the last 7 days?', 'पिछले 7 दिनों में आज तक ने कितने वीडियो पोस्ट किए?'],
+  ['Best time to post Shorts', 'शॉर्ट्स पोस्ट करने का सबसे अच्छा समय'],
 ];
 const STEPS = [['Reading your question', 'आपका सवाल पढ़ रहा है'], ['Working out the numbers', 'आँकड़े निकाल रहा है'], ['Writing the answer', 'जवाब लिख रहा है']];
 const KEY = 'yt-ask-history';
@@ -42,7 +46,7 @@ export default function AskTab({ range }) {
     if (!question || busy) return;
     setErr(null); setBusy({ q: question, t0: Date.now() }); setNow(Date.now());
     try {
-      const r = await fetch('/api/yt/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, lang, start: range[0], end: range[1] }) });
+      const r = await fetch('/api/yt/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, lang, start: range[0], end: range[1], history: hist.length ? [{ question: hist[0].question, plan: hist[0].plan }] : [] }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.detail || r.statusText);
       setHist(h => [{ ...j, id: Date.now(), lang }, ...h]);
@@ -102,17 +106,19 @@ function Answer({ h, onRemove }) {
   const [view, setView] = useState(h.plan.chart === 'table' || res.kind === 'videos' ? 'table' : h.plan.chart);
   const [showTable, setShowTable] = useState(res.kind === 'videos');
   const series = res.series || [];
+  const isCmp = res.kind === 'compare';
   const cols = res.kind === 'videos'
     ? [{ k: 'channel', label: tx(lang, 'Channel', 'चैनल'), num: false }, { k: 'title', label: tx(lang, 'Video', 'वीडियो'), num: false }, { k: 'day', label: tx(lang, 'Day', 'दिन'), num: false },
       { k: 'format', label: tx(lang, 'Format', 'फ़ॉर्मेट'), num: false }, { k: 'views', label: tx(lang, 'Views', 'व्यूज़') }, { k: 'likes', label: tx(lang, 'Likes', 'लाइक') }, { k: 'comments', label: tx(lang, 'Comments', 'कमेंट') }]
     : [{ k: 'x', label: res.x_label, num: false }, ...(series.length ? series.map(s => ({ k: s, label: s })) : [{ k: 'value', label: res.metric_label }, { k: 'posts', label: tx(lang, 'Posts', 'पोस्ट') }])];
   const color = (s, i) => (s === US ? '#CB0F22' : COLORS[i % COLORS.length]);
   const rows = res.rows || [];
-  const canChart = res.kind !== 'videos' && rows.length > 0;
+  const chartRows = isCmp ? (res.chart_rows || []) : rows;
+  const canChart = res.kind !== 'videos' && chartRows.length > 0;
   const types = [['bar', tx(lang, 'Bar', 'बार')], ['line', tx(lang, 'Line', 'लाइन')], ...(series.length ? [] : [['pie', tx(lang, 'Pie', 'पाई')]]), ['table', tx(lang, 'Table', 'टेबल')]];
   const tip = v => (typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : v);
-  const H = Math.max(260, view === 'bar' && !series.length && rows.length > 12 ? rows.length * 24 : 300);
-  const horizontal = view === 'bar' && !series.length && rows.length > 8;
+  const H = Math.max(260, view === 'bar' && !series.length && chartRows.length > 12 ? chartRows.length * 24 : 300);
+  const horizontal = view === 'bar' && !series.length && chartRows.length > 8;
   return (
     <section className="sx-panel ak-ans" ref={ref}>
       <header className="ak-q"><span>{tx(lang, 'You asked', 'आपने पूछा')}</span><b>{h.question}</b>
@@ -121,7 +127,7 @@ function Answer({ h, onRemove }) {
           <button className="png-b" onClick={() => downloadCsv(h.plan.title, cols, rows)}>⤓ CSV</button>
           <button className="png-b" onClick={onRemove} title={tx(lang, 'Remove', 'हटाएँ')}>✕</button></div></header>
       <h3 className="ak-title">{h.plan.title}</h3>
-      <div className="ak-a"><span className="ak-badge">{h.by_ai ? `AI · ${h.model}` : tx(lang, 'Summary', 'सारांश')}</span><p>{h.answer}</p></div>
+      <div className={'ak-a' + (h.explain ? ' ex' : '')}><span className="ak-badge">{h.by_ai ? `AI · ${h.model}` : tx(lang, 'Summary', 'सारांश')}</span><div>{h.explain && <span className="ak-tag">{tx(lang, 'Analysis from the Insights findings', 'इनसाइट्स के निष्कर्षों से विश्लेषण')}</span>}{h.follow_up && <span className="ak-tag">{tx(lang, 'Follow-up', 'आगे का सवाल')}</span>}<p>{h.answer}</p></div></div>
       {h.facts?.length > 0 && <div className="ak-facts">{h.facts.map(([k, v], i) => <div key={i}><span>{k}</span><b>{v}</b></div>)}</div>}
       {canChart && (
         <div className="sx-switch no-export ak-views">{types.map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
@@ -131,32 +137,32 @@ function Answer({ h, onRemove }) {
           <ResponsiveContainer width="100%" height={view === 'pie' ? 320 : H}>
             {view === 'pie' ? (
               <PieChart>
-                <Pie data={rows.slice(0, 12)} dataKey="value" nameKey="x" outerRadius={120} innerRadius={60} paddingAngle={1} label={e => `${e.x} ${(e.percent * 100).toFixed(0)}%`} isAnimationActive={false}>
-                  {rows.slice(0, 12).map((r, i) => <Cell key={i} fill={color(r.x, i)} />)}
+                <Pie data={chartRows.slice(0, 12)} dataKey="value" nameKey="x" outerRadius={120} innerRadius={60} paddingAngle={1} label={e => `${e.x} ${(e.percent * 100).toFixed(0)}%`} isAnimationActive={false}>
+                  {chartRows.slice(0, 12).map((r, i) => <Cell key={i} fill={color(r.x, i)} />)}
                 </Pie><Tooltip formatter={tip} />
               </PieChart>
             ) : view === 'line' ? (
-              <LineChart data={rows} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+              <LineChart data={chartRows} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="#EEE" vertical={false} /><XAxis dataKey="x" tick={{ fontSize: 11, fill: '#6B7280' }} />
                 <YAxis tick={{ fontSize: 11, fill: '#6B7280' }} tickFormatter={v => num(v)} width={56} /><Tooltip formatter={tip} />
                 {series.length ? [<Legend key="lg" />, ...series.map((s, i) => <Line key={s} dataKey={s} stroke={color(s, i)} strokeWidth={s === US ? 3 : 1.8} dot={false} isAnimationActive={false} />)]
-                  : <Line dataKey="value" name={res.metric_label} stroke="#CB0F22" strokeWidth={2.5} dot={rows.length < 40} isAnimationActive={false} />}
+                  : <Line dataKey="value" name={res.metric_label} stroke="#CB0F22" strokeWidth={2.5} dot={chartRows.length < 40} isAnimationActive={false} />}
               </LineChart>
             ) : horizontal ? (
-              <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 40, left: 8, bottom: 0 }}>
+              <BarChart data={chartRows} layout="vertical" margin={{ top: 4, right: 40, left: 8, bottom: 0 }}>
                 <CartesianGrid stroke="#EEE" horizontal={false} /><XAxis type="number" tick={{ fontSize: 11, fill: '#6B7280' }} tickFormatter={v => num(v)} />
                 <YAxis type="category" dataKey="x" width={170} tick={{ fontSize: 11.5, fill: '#111' }} interval={0} /><Tooltip formatter={tip} />
                 <Bar dataKey="value" name={res.metric_label} radius={[0, 4, 4, 0]} isAnimationActive={false} label={{ position: 'right', fontSize: 11, formatter: v => num(v) }}>
-                  {rows.map((r, i) => <Cell key={i} fill={r.x === US ? '#CB0F22' : '#3E6FA8'} />)}
+                  {chartRows.map((r, i) => <Cell key={i} fill={r.x === US ? '#CB0F22' : '#3E6FA8'} />)}
                 </Bar>
               </BarChart>
             ) : (
-              <BarChart data={rows} margin={{ top: 16, right: 16, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#EEE" vertical={false} /><XAxis dataKey="x" tick={{ fontSize: 11, fill: '#6B7280' }} interval={0} angle={rows.length > 6 ? -25 : 0} textAnchor={rows.length > 6 ? 'end' : 'middle'} height={rows.length > 6 ? 70 : 30} />
+              <BarChart data={chartRows} margin={{ top: 16, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke="#EEE" vertical={false} /><XAxis dataKey="x" tick={{ fontSize: 11, fill: '#6B7280' }} interval={0} angle={chartRows.length > 6 ? -25 : 0} textAnchor={chartRows.length > 6 ? 'end' : 'middle'} height={chartRows.length > 6 ? 70 : 30} />
                 <YAxis tick={{ fontSize: 11, fill: '#6B7280' }} tickFormatter={v => num(v)} width={56} /><Tooltip formatter={tip} />
                 {series.length ? [<Legend key="lg" />, ...series.map((s, i) => <Bar key={s} dataKey={s} fill={color(s, i)} radius={[3, 3, 0, 0]} isAnimationActive={false} />)]
                   : <Bar dataKey="value" name={res.metric_label} radius={[4, 4, 0, 0]} isAnimationActive={false} label={{ position: 'top', fontSize: 11, formatter: v => num(v) }}>
-                    {rows.map((r, i) => <Cell key={i} fill={r.x === US ? '#CB0F22' : '#3E6FA8'} />)}</Bar>}
+                    {chartRows.map((r, i) => <Cell key={i} fill={r.x === US ? '#CB0F22' : '#3E6FA8'} />)}</Bar>}
               </BarChart>
             )}
           </ResponsiveContainer>
@@ -169,7 +175,7 @@ function Answer({ h, onRemove }) {
             <tbody>{rows.map((r, i) => (
               <tr key={i} className={r.x === US || r.channel === US ? 'ours' : ''}>{cols.map(c => (
                 <td key={c.k} className={c.num === false ? (c.k === 'title' ? 'ak-vt' : '') : 'n'}>
-                  {c.k === 'title' ? <a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a> : typeof r[c.k] === 'number' ? r[c.k].toLocaleString('en-US', { maximumFractionDigits: 2 }) : (r[c.k] ?? '–')}</td>))}</tr>))}</tbody>
+                  {c.k === 'title' ? <a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a> : typeof r[c.k] === 'number' ? (isCmp && Math.abs(r[c.k]) >= 1e4 ? num(r[c.k]) : r[c.k].toLocaleString('en-US', { maximumFractionDigits: 2 })) : (r[c.k] ?? '–')}</td>))}</tr>))}</tbody>
           </STable>
         </div>
       )}

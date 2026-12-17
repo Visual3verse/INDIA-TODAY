@@ -391,6 +391,8 @@ from . import market as MARKET
 from . import ask as ASK
 app.include_router(MARKET.router)
 app.include_router(ASK.router)
+from . import deck as DECK
+app.include_router(DECK.router)
 
 
 # ---------- one-service hosting (Render) ----------
