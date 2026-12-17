@@ -305,9 +305,6 @@ function DashTrend({ Ms }) {
   if (order === 'asc') picked = [...picked].sort((a, b) => wholeT[a] - wholeT[b]);
   const shownCh = picked;
   const rows = periods.map(p => Object.fromEntries([['label', p.label], ...chans.map(n => [n, get(agg(n, p.days))])]));
-  const avg = (xs, k) => { const v = xs.map(r => r[k]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  const span = g === 'day' ? 7 : 1;
-  const change = k => { const a = avg(rows.slice(0, span), k), b = avg(rows.slice(-span), k); return a && b !== null ? (b / a - 1) * 100 : null; };
   const toggle = n => setHidden(h => { const x = new Set(h); x.has(n) ? x.delete(n) : x.add(n); return x; });
   const fname = fs === 'all' ? tx(lang, 'All formats', 'सभी फ़ॉर्मेट') : fName(fs, lang);
   const cols = [{ k: 'label', label: g === 'day' ? tx(lang, 'Day', 'दिन') : tx(lang, 'Week', 'हफ़्ता'), num: false }, ...chans.map(n => ({ k: n, label: n }))];
@@ -325,11 +322,9 @@ function DashTrend({ Ms }) {
         <div className="lc-g">{[['desc', tx(lang, 'Most first', 'ज़्यादा पहले')], ['asc', tx(lang, 'Least first', 'कम पहले')]].map(([k, l]) => <button key={k} aria-pressed={order === k} onClick={() => setOrder(k)}>{l}</button>)}</div>
         <span className="sx-sub" style={{ alignSelf: 'center' }}>{tx(lang, `ranked by ${mlabel.toLowerCase()} for the whole period · Aaj Tak always shown`, `पूरी अवधि के ${mlabel} से क्रम · आज तक हमेशा दिखता है`)}</span>
       </div>
-      <div className="tr-chips">{shownCh.map(n => { const c = change(n); return (
-        <button key={n} className={'tr-ch' + (hidden.has(n) ? ' off' : '') + (n === P ? ' us' : '')} style={{ '--lc': color[n] }} onClick={() => toggle(n)} title={tx(lang, 'Click to hide or show', 'छिपाने या दिखाने के लिए क्लिक करें')}>
-          <i />{n}{c !== null && <b className={c >= 0 ? 'up' : 'down'}>{c >= 0 ? '▲' : '▼'}{Math.abs(Math.round(c))}%</b>}</button>); })}
-        <span className="tr-acts no-export"><button onClick={() => setHidden(new Set())}>{tx(lang, 'Show all', 'सभी दिखाएँ')}</button><button onClick={() => setHidden(new Set(chans.filter(n => n !== P)))}>{tx(lang, 'Only Aaj Tak', 'सिर्फ़ आज तक')}</button></span>
-        <em>{tx(lang, g === 'day' ? '▲▼ last 7 days vs first 7 days' : '▲▼ last week vs first week', g === 'day' ? '▲▼ आख़िरी 7 दिन बनाम पहले 7 दिन' : '▲▼ आख़िरी हफ़्ता बनाम पहला हफ़्ता')}</em></div>
+      <div className="tr-key">{shownCh.map(n => (
+        <button key={n} className={(hidden.has(n) ? 'off' : '') + (n === P ? ' us' : '')} style={{ '--lc': color[n] }} onClick={() => toggle(n)} title={tx(lang, 'Click to hide or show', 'छिपाने या दिखाने के लिए क्लिक करें')}><i />{n}</button>))}
+        {hidden.size > 0 && <button className="tr-reset no-export" onClick={() => setHidden(new Set())}>{tx(lang, 'Show all', 'सभी दिखाएँ')}</button>}</div>
       <ResponsiveContainer width="100%" height={340}>
         <LineChart data={rows} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid stroke="#EEE" vertical={false} />
