@@ -170,7 +170,7 @@ def _system(channels, start, end):
     cats = ", ".join(f"{k} ({en})" for k, en, _ in TOPIC_NAMES)
     parts = "; ".join(f"{t}: " + ", ".join(k for tt, k, _, _ in SUB_NAMES if tt == t) for t in dict.fromkeys(t for t, *_ in SUB_NAMES))
     return f"""You turn a question about YouTube videos of Hindi news channels into a JSON query plan. Reply with JSON only.
-Data: one row per video, published {start} to {end} (India time). Our channel is Aaj Tak.
+Data: one row per video, published {start} to {end} (India time). Our channel is Aaj Tak: "I", "we", "our", "us", "my", "हम", "हमारा", "मेरा" in a question mean Aaj Tak.
 Channels: {", ".join(channels)}.
 formats: short = Shorts, video = Long form (normal uploads and premieres), live = Live streams. Use a format only if the question names it.
 categories: {cats}.
@@ -212,6 +212,17 @@ def status():
 
 
 # ---------------- checking the plan ----------------
+OUR = "Aaj Tak"   # "I / we / our / हम / मेरा" in a question means this channel
+_SELF = re.compile(r"(?<![a-z])(i|i'm|we|we're|our|ours|us|me|my|mine|myself|ourselves)(?![a-z])|हम|हमारा|हमारी|हमारे|हमें|मेरा|मेरी|मेरे|मैं|मुझे")
+
+
+def means_us(q: str) -> bool:
+    """True when the question speaks about our own channel ("how did we do", "हमारे शॉर्ट्स"), not the US (America)."""
+    t = re.sub(r"\bus\s+(president|election|midterm|tariff|army|military|news|politics|government|dollar|state|senate|congress)", "america", q.lower())
+    t = re.sub(r"\b(the|in|from|to|of|and)\s+us\b", " america", t)
+    return bool(_SELF.search(t))
+
+
 def _find_channels(q, channels):
     """Channels named in the question, typos included (aaj tk, nws18, abp nws …)."""
     import difflib
@@ -265,6 +276,8 @@ def clean_plan(p: dict, question: str, channels: list[str], start: date, end: da
     # --- what the question itself says (a follow-up also counts the previous question's words) ---
     ctx = q + " " + (prev_q or "").lower()
     named = _find_channels(q, channels) or (_find_channels((prev_q or "").lower(), channels) if prev_q else [])
+    if means_us(q) and OUR in channels and OUR not in named:        # "we / our / हम" = Aaj Tak
+        named = named + [OUR]
     if named and not out["channels"]:
         out["channels"] = named
     if named:
