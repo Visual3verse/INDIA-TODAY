@@ -16,7 +16,7 @@ import os
 import re
 import statistics as st
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -282,6 +282,8 @@ def clean_plan(p: dict, question: str, channels: list[str], start: date, end: da
         out["channels"] = named
     if named:
         out["channels"] = [c for c in out["channels"] if c in named] or named
+    elif len(out["channels"]) > 1:
+        out["channels"] = []
     fmt_words = {"short": ("short", "शॉर्ट"), "live": ("live", "लाइव"), "video": ("long", "लंबे", "लंबी", "regular", "सामान्य वीडियो", "vod", "premiere", "प्रीमियर")}
     said_q = [f for f, ws in fmt_words.items() if any(w in q for w in ws)]
     said = said_q or [f for f, ws in fmt_words.items() if any(w in ctx for w in ws)]   # a follow-up's own words replace the earlier ones
@@ -345,7 +347,7 @@ def clean_plan(p: dict, question: str, channels: list[str], start: date, end: da
         if out["metric"] not in ("views", "likes", "comments", "actions"):
             out["metric"] = "views"
     # two or more channels and nothing else asked: a side-by-side comparison of every measure
-    if len(out["channels"]) >= 2 and out["mode"] == "aggregate" and set(out["group_by"]) <= {"channel"} and not allowed and not has(q, ("top", "biggest", "सबसे बड़े")):
+    if len(named) >= 2 and len(out["channels"]) >= 2 and out["mode"] == "aggregate" and set(out["group_by"]) <= {"channel"} and not allowed and not has(q, ("top", "biggest", "सबसे बड़े")):
         out["mode"] = "compare"
     return out
 
@@ -536,8 +538,10 @@ def plan_text(pl, lang):
 
 def short(v):
     if v is None: return "–"
+    v = float(v)
     a = abs(v)
-    return f"{v / 1e9:.2f}B" if a >= 1e9 else f"{v / 1e6:.1f}M" if a >= 1e6 else f"{v / 1e3:.1f}K" if a >= 1e4 else (f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}")
+    return (f"{v / 1e9:.2f}B" if a >= 1e9 else f"{v / 1e6:.1f}M" if a >= 1e6 else f"{v / 1e3:.1f}K" if a >= 1e4
+            else f"{v:,.0f}" if v.is_integer() or a >= 100 else f"{v:,.2f}")
 
 
 def facts(pl, res, lang, us="Aaj Tak"):
@@ -555,13 +559,14 @@ def facts(pl, res, lang, us="Aaj Tak"):
             if len(vals) >= 2:
                 lead = max(vals, key=vals.get)
                 rest = sorted(vals.values(), reverse=True)
+                second = sorted(vals, key=vals.get, reverse=True)[1]
                 F.append((r["x"], r["x"], f"{lead} {short(vals[lead])}" + "; " + "; ".join(f"{c} {short(v)}" for c, v in vals.items() if c != lead)
-                          + (f" ({vals[lead] / rest[1]:.1f}× the next)" if rest[1] else "")))
+                          + (f" ({lead} = {vals[lead] / rest[1]:.1f}× {second})" if rest[1] else "")))
         return [(b if hi else a, c) for a, b, c in F]
     rows, m = res["rows"], res["metric_label"]
     if not rows:
         return []
-    timeline = pl["group_by"][0] in ("day", "week", "month", "hour")
+    timeline = pl["group_by"][0] in ("day", "week", "month")
     if not res["series"]:
         vals = [(r["x"], r["value"]) for r in rows if r["value"] is not None]
         if not vals:
@@ -572,7 +577,7 @@ def facts(pl, res, lang, us="Aaj Tak"):
         top, low = max(vals, key=lambda x: x[1]), min(vals, key=lambda x: x[1])
         if len(vals) > 1:                       # one row: the total says it all
             F += [("Highest", "सबसे ज़्यादा", f"{top[0]}: {short(top[1])}"), ("Lowest", "सबसे कम", f"{low[0]}: {short(low[1])}")]
-            if pl["metric"] in ("posts", "views", "likes", "comments", "actions"):
+            if pl["metric"] in ("posts", "views", "likes", "comments", "actions") and pl["group_by"][0] != "channel":
                 avg = sum(v for _, v in vals) / len(vals)
                 F.append(("Average per " + res["x_label"].lower(), "औसत", short(avg)))
         if timeline and len(vals) >= 2:
@@ -673,6 +678,210 @@ def insight_facts(db, pl, start, end, us="Aaj Tak"):
     return F[:16]
 
 
+ADDITIVE = ("posts", "views", "likes", "comments", "actions")
+COL = {"views": YtVideo.views, "likes": YtVideo.likes, "comments": YtVideo.comments}
+
+
+def deep_facts(pl, res, db, us=OUR):
+    """More analysis behind the result, worked out here from the database: shares, gaps, volume against
+    efficiency, the videos behind it, mix against the market, trend, and the related Insights finding."""
+    F = []
+    if res["kind"] == "compare":
+        w = _filters(pl)
+        for r in res.get("chart_rows") or []:
+            vals = {c: r.get(c) or 0 for c in res["series"]}
+            F.append((f"{r['x']} views", "; ".join(f"{c} {short(v)}" for c, v in vals.items())))
+        for c in res["series"]:
+            vids = [f"“{(t or '')[:70]}” ({short(v)}, {FORMATS.get(f, (f,))[0]})" for t, v, f in
+                    db.execute(select(YtVideo.title, YtVideo.views, YtVideo.fmt).where(*w, YtVideo.channel == c).order_by(YtVideo.views.desc()).limit(2))]
+            if vids:
+                F.append((f"{c}'s biggest videos", " | ".join(vids)))
+        return F
+    if res["kind"] != "aggregate" or not res["rows"]:
+        return F
+    rows, gs, m = res["rows"], pl["group_by"], pl["metric"]
+    w = _filters(pl)
+    d0, d1 = date.fromisoformat(pl["start"]), date.fromisoformat(pl["end"])
+    F.append(("Period", f"{d0.strftime('%d %B %Y')} to {d1.strftime('%d %B %Y')}" if d0 != d1 else d0.strftime('%d %B %Y')))
+    # one channel asked about: where it ranks among all channels on the same measure and filters
+    if len(pl["channels"]) == 1 and m in ADDITIVE + ("views_per_post",):
+        allw = _filters({**pl, "channels": []})
+        agg = {"posts": func.count(), "views": func.sum(YtVideo.views), "likes": func.sum(YtVideo.likes), "comments": func.sum(YtVideo.comments),
+               "actions": func.sum(YtVideo.likes + YtVideo.comments), "views_per_post": func.sum(YtVideo.views) * 1.0 / func.count()}[m]
+        rk = sorted(((c, float(v or 0)) for c, v in db.execute(select(YtVideo.channel, agg).where(*allw).group_by(YtVideo.channel))), key=lambda x: -x[1])
+        ch = pl["channels"][0]
+        if ch in dict(rk) and len(rk) > 1:
+            pos = [c for c, _ in rk].index(ch)
+            F.append((f"{ch}'s rank among all channels", f"#{pos + 1} of {len(rk)} with {short(rk[pos][1])}; leader {rk[0][0]} {short(rk[0][1])}"
+                      + (f"; next above {rk[pos - 1][0]} {short(rk[pos - 1][1])}" if pos > 0 else f"; second {rk[1][0]} {short(rk[1][1])}")))
+
+    def top_videos(extra, n=3):
+        out = []
+        for c, t, v, f in db.execute(select(YtVideo.channel, YtVideo.title, YtVideo.views, YtVideo.fmt).where(*w, *extra)
+                                     .order_by(YtVideo.views.desc()).limit(n)):
+            out.append(f"{c}: “{(t or '')[:70]}” ({short(v)}, {FORMATS.get(f, (f,))[0]})")
+        return out
+    if not res["series"] and len(rows) == 1 and m in ("views", "likes", "comments", "posts"):
+        vids = [f"{c}: “{(t or '')[:70]}” ({short(v)})" for c, t, v in
+                db.execute(select(YtVideo.channel, YtVideo.title, YtVideo.views).where(*w).order_by(YtVideo.views.desc()).limit(3))]
+        if vids:
+            F.append(("Biggest videos in this result", " | ".join(vids)))
+    if not res["series"]:
+        vals = [(r["x"], r["value"], r.get("posts")) for r in rows if r["value"] is not None]
+        tot = sum(v for _, v, _ in vals) or 1
+        ranked = sorted(vals, key=lambda x: -x[1])
+        if m in ADDITIVE and len(ranked) > 2:
+            F.append(("Shares of the total", "; ".join(f"{x}: {v / tot * 100:.1f}%" for x, v, _ in ranked[:3])
+                      + (f"; top 3 together {sum(v for _, v, _ in ranked[:3]) / tot * 100:.0f}%" if len(ranked) > 3 else "")))
+        if gs[0] == "channel":
+            pos = next((i for i, x in enumerate(ranked) if x[0] == us), None)
+            if pos is not None:
+                me = ranked[pos]
+                if pos > 0:
+                    up = ranked[pos - 1]
+                    F.append((f"{us} against the channel just above", f"{up[0]} #{pos} has {short(up[1])}; {us} #{pos + 1} has {short(me[1])}, "
+                              f"{short(up[1] - me[1])} behind" + (f" ({(up[1] / me[1] - 1) * 100:.0f}% more)" if me[1] else "")))
+                if pos < len(ranked) - 1:
+                    dn = ranked[pos + 1]
+                    F.append((f"{us} against the channel just below", f"{dn[0]} #{pos + 2} has {short(dn[1])}"))
+            if m == "views":       # volume against efficiency
+                eff = []
+                for x, v, n in [ranked[0]] + ([r for r in ranked if r[0] == us and r[0] != ranked[0][0]]):
+                    if n:
+                        eff.append(f"{x}: {short(v)} from {n:,} videos = {short(v / n)} per video")
+                if eff:
+                    F.append(("Volume against views per video", "; ".join(eff)))
+                    per = sorted(((x, v / n) for x, v, n in vals if n), key=lambda z: -z[1])
+                    if per:
+                        F.append(("Most views per video", f"{per[0][0]} ({short(per[0][1])})" + (f"; {us} #{[x for x, _ in per].index(us) + 1} ({short(dict(per)[us])})" if us in dict(per) else "")))
+            if m in ("views", "likes", "comments"):
+                lead = ranked[0][0]
+                tv = top_videos([YtVideo.channel == lead])
+                if tv:
+                    F.append((f"Biggest videos behind {lead}", " | ".join(tv)))
+                if us in dict((x, v) for x, v, _ in vals) and us != lead:
+                    tu = top_videos([YtVideo.channel == us], 2)
+                    if tu:
+                        F.append((f"{us}'s biggest videos here", " | ".join(tu)))
+        elif gs[0] in ("category", "part", "format", "length") and len(pl["channels"]) == 1 and m in ("posts", "views", "likes", "comments") and len(rows) > 1:
+            col = {"category": YtVideo.topic, "part": YtVideo.sub, "format": YtVideo.fmt, "length": None}[gs[0]]
+            if col is not None:
+                mw = _filters({**pl, "channels": []})
+                agg = func.count() if m == "posts" else func.sum(COL[m])
+                mk = {k: float(v or 0) for k, v in db.execute(select(col, agg).where(*mw).group_by(col))}
+                mt = sum(mk.values()) or 1
+                lines = []
+                for r in rows[:6]:
+                    k = r["key"].split("|")[1] if gs[0] == "part" else r["key"]
+                    if k in mk:
+                        ours_sh, mk_sh = (r["value"] or 0) / tot * 100, mk[k] / mt * 100
+                        lines.append(f"{r['x']}: {ours_sh:.1f}% of ours vs {mk_sh:.1f}% of all channels ({'above' if ours_sh > mk_sh else 'below'} the market)")
+                if lines:
+                    F.append((f"{pl['channels'][0]}'s mix against the market", "; ".join(lines)))
+            if m in ("views", "likes", "comments"):
+                tv = top_videos([], 3)
+                if tv:
+                    F.append(("Biggest videos in this result", " | ".join(tv)))
+        elif gs[0] in ("hour", "weekday") and not pl["channels"] and pl["metric"] in ("median_views", "views_per_post"):
+            ours = run_plan({**pl, "channels": [us]}, db)
+            ov = sorted(((r["x"], r["value"]) for r in ours["rows"] if r["value"] is not None), key=lambda z: -z[1])
+            if ov:
+                F.append((f"{us}'s best {GROUPS[gs[0]][0].lower()}s", ", ".join(f"{x} ({short(v)})" for x, v in ov[:3])
+                          + f"; weakest {ov[-1][0]} ({short(ov[-1][1])})"))
+            F.append(("Best three for all channels", ", ".join(f"{x} ({short(v)})" for x, v, _ in ranked[:3])))
+        elif gs[0] in ("day", "week", "hour", "weekday") and len(vals) >= 4:
+            half = len(vals) // 2
+            a = sum(v for _, v, _ in vals[:half]) / half
+            b = sum(v for _, v, _ in vals[half:]) / (len(vals) - half)
+            F.append(("Trend", f"first half averages {short(a)}, second half {short(b)} ({(b / a - 1) * 100:+.0f}%)" if a else ""))
+            F.append(("Best three", ", ".join(f"{x} ({short(v)})" for x, v, _ in ranked[:3])))
+            if gs[0] == "day":
+                from datetime import date as _d
+                wk = [v for x, v, _ in vals if _d.fromisoformat(x).weekday() >= 5]
+                wd = [v for x, v, _ in vals if _d.fromisoformat(x).weekday() < 5]
+                if wk and wd:
+                    F.append(("Weekends against weekdays", f"weekend days average {short(sum(wk) / len(wk))}, weekdays {short(sum(wd) / len(wd))}"))
+                top_day = ranked[0][0]
+                tv = [t for t in top_videos([YtVideo.day == date.fromisoformat(top_day)], 2)]
+                if tv:
+                    F.append((f"What drove {top_day}", " | ".join(tv)))
+    else:   # one line per channel (or other series)
+        wins = Counter()
+        for r in rows:
+            vs = {k: r.get(k) for k in res["series"] if r.get(k) is not None}
+            if vs:
+                wins[max(vs, key=vs.get)] += 1
+        if wins:
+            F.append((f"Who leads most {res['x_label'].lower()} values", "; ".join(f"{k} leads {n} of {len(rows)}" for k, n in wins.most_common(3))))
+        if gs[1] == "channel" and m in ("views", "likes", "comments", "posts"):
+            for c in res["series"][:3]:
+                vids = [f"“{(t or '')[:70]}” ({short(v)} views)" for t, v in
+                        db.execute(select(YtVideo.title, YtVideo.views).where(*w, YtVideo.channel == c).order_by(YtVideo.views.desc()).limit(2))]
+                if vids:
+                    F.append((f"{c}'s biggest videos here", " | ".join(vids)))
+    # the related Insights finding (only when that analysis is already worked out: no waiting)
+    broad = not pl["title_contains"] and not pl["categories"] and not pl["parts"] and gs[0] in ("channel", "format", "day", "week", "hour", "weekday")
+    try:
+        from . import market as MK
+        mkt = MK.peek(pl["start"], pl["end"], us, db) if broad else None
+        if mkt:
+            want = {"short": "short", "video": "regular", "live": "live"}
+            types = [want[f] for f in pl["formats"]] or ["short", "regular", "live"]
+            for g in mkt["strategy"]["glance"]:
+                if g["type"] in types[:2]:
+                    F.append((f"Insights about {us} only ({MK.TN[g['type']][0]})", f"{us}: " + g["now"][0] + f" Suggested for {us}: " + g["do"][0]))
+            F.append(("How to read lift", "lift = a video's views divided by the channel's normal views for that type; lift 2.16 means 2.16 times its normal, 0.59 means 59% of normal"))
+    except Exception:
+        pass
+    return [(a, b) for a, b in F if b]
+
+
+STRUCTURE = {
+    "en": ("**Answer**", "**Key numbers**", "**What is driving it**", "**Where Aaj Tak stands**", "**What to do**"),
+    "hi": ("**जवाब**", "**मुख्य आँकड़े**", "**इसके पीछे क्या है**", "**आज तक कहाँ है**", "**क्या करें**"),
+}
+
+
+def _numbers(t):
+    return {x.replace(",", "") for x in re.findall(r"\d[\d,]*\.?\d*", t)}
+
+
+def _detailed(question, pl, facts_all, lang, explain=False):
+    """A detailed, structured answer written from the facts only; rewritten once if it brings in numbers that are not in the facts."""
+    lang_name = "Hindi (Devanagari script; keep channel names in English)" if lang == "hi" else "English"
+    H = STRUCTURE["hi" if lang == "hi" else "en"]
+    facts_txt = "\n".join(f"- {a}: {b}" for a, b in facts_all)
+    sysmsg = (f"You are a senior YouTube analyst writing for Aaj Tak's editors. Answer in {lang_name}, 150 to 260 words, in exactly this structure:\n"
+              f"{H[0]} then 1-2 sentences that directly answer the question with the key number.\n"
+              f"{H[1]} then 3-5 lines starting with '- ', each one figure with what it means.\n"
+              f"{H[2]} then 2-3 lines starting with '- ' naming the specific channels, videos, days or categories behind the result.\n"
+              f"{H[3]} then 1-2 sentences (Aaj Tak = our channel; leave the section out if the facts say nothing about Aaj Tak).\n"
+              f"{H[4]} then 2-3 lines starting with '- ', concrete actions for Aaj Tak that follow from the facts.\n"
+              "Rules: use ONLY the facts; copy every number exactly as written; never calculate or invent numbers; no other headings; no tables. "
+              f"In {H[2]} name only videos, channels, days or categories that appear in the facts; if the facts name none, describe the pattern in the numbers instead. "
+              "Never mention 'the facts' or the data you were given; write as the analyst. Put each bullet on its own line. When the facts list videos, quote at least one title with its views. Say 'lift' only as defined in the facts. Use the Period exactly as given. "
+              f"Every action in {H[4]} must follow from a number in the facts about this question (for example volume against views per video, the gap to the next channel, the best day or the biggest videos).")
+    user = f"Question: {question}\nWhat was measured: {plan_text(pl, 'en')}\nFacts (all correct):\n{facts_txt}"
+    allowed = _numbers(facts_txt + " " + question) | {str(i) for i in range(11)}
+    budget = 950 if lang == "hi" else 700
+    txt = _llm([{"role": "system", "content": sysmsg}, {"role": "user", "content": user}], num_predict=budget, timeout=240).strip()
+    def problems(t):
+        nums = [x for x in _numbers(t) if x not in allowed and x.rstrip(".") not in allowed]
+        quotes = [x for x in re.findall(r"[“\"]([^”\"]{8,})[”\"]", t) if x[:14] not in facts_txt]
+        return nums, quotes
+    bad, badq = problems(txt)
+    if len(bad) >= 2 or badq:   # numbers or video titles that are not in the facts: ask once more, firmly
+        what = (f"numbers not in the facts: {', '.join(bad[:6])}. " if len(bad) >= 2 else "") + (f"video titles not in the facts: {' | '.join(q_[:40] for q_ in badq[:3])}. " if badq else "")
+        txt2 = _llm([{"role": "system", "content": sysmsg}, {"role": "user", "content": user},
+                     {"role": "assistant", "content": txt},
+                     {"role": "user", "content": f"Your answer used {what}Rewrite the whole answer in the same structure using only numbers and video titles that appear in the facts."}],
+                    num_predict=budget, timeout=240).strip()
+        bad2, badq2 = problems(txt2)
+        if len(bad2) + 3 * len(badq2) < len(bad) + 3 * len(badq):
+            txt = txt2
+    return txt
+
+
 def _explain(question, pl, IF, lang):
     lang_name = "Hindi (Devanagari script)" if lang == "hi" else "English"
     msg = [{"role": "system", "content": f"You are a senior YouTube analyst advising Aaj Tak's editors. Answer in {lang_name}. First 2-3 sentences: the diagnosis (why), "
@@ -723,15 +932,20 @@ def ask(body: Ask, db: Session = Depends(get_db)):
     if explain:
         try:
             IF = insight_facts(db, pl, s.isoformat(), e.isoformat())
-            answer, by_ai = _explain(q, pl, IF, body.lang), True
+            answer, by_ai = _detailed(q, pl, IF + facts(pl, res, "en")[:4], body.lang, explain=True), True
             F = [(a, b) for a, b in IF[:8]] + F[:3]
         except Exception:
             answer = None
     if answer is None:
         try:
-            answer, by_ai = _ai_summary(q, pl, res, body.lang, F), True
+            DF = deep_facts(pl, res, db)
+            answer, by_ai = _detailed(q, pl, facts(pl, res, "en") + DF, body.lang), True
+            F = F + [(a, b) for a, b in DF]
         except Exception:
-            answer, by_ai = _plain_summary(pl, res, body.lang), False
+            try:
+                answer, by_ai = _ai_summary(q, pl, res, body.lang, F), True
+            except Exception:
+                answer, by_ai = _plain_summary(pl, res, body.lang), False
     drill = {k: v for k, v in {"channel": pl["channels"][0] if len(pl["channels"]) == 1 else None,
                                "fmt": pl["formats"][0] if len(pl["formats"]) == 1 else None,
                                "topic": pl["categories"][0] if len(pl["categories"]) == 1 else None,

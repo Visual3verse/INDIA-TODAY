@@ -1367,3 +1367,7 @@ tr.pickc { cursor: pointer; } tr.pickc:hover td { background: #F8FAFC; } td.ct-n
 
 .sidebar .nav a.nav-ask, .sidebar .nav a.nav-ask.active { color: #fff !important; } .sidebar .nav a.nav-ask.active { background: #CB0F22 !important; box-shadow: 0 4px 12px rgba(203,15,34,.3); }
 .sidebar .nav a.nav-ask .swatch { display: none; } .ak-head .fp-def { max-width: 760px; }
+
+.ak-rich { font-size: 14px; line-height: 1.6; } .ak-rich h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: #CB0F22; }
+.ak-rich h4:first-child { margin-top: 2px; } .ak-rich p { margin: 0 0 4px; } .ak-rich ul { margin: 2px 0 6px; padding-left: 20px; } .ak-rich li { margin: 2px 0; } .ak-rich li::marker { color: #CB0F22; }
+.ak-a > div { flex: 1; min-width: 0; } .ak-fwrap { margin: 10px 0; } .ak-fwrap .ak-facts { margin: 0 0 4px; } .ak-facts b { font-weight: 700; font-size: 12.5px; line-height: 1.4; }

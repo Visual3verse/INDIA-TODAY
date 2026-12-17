@@ -134,14 +134,17 @@ export default function YouTube({ meta, only }) {
   /** open('short' | 'video' | 'live' | 'overview', section, measure, category) */
   const open = (tab, s2 = 'numbers', m, cat) => { if (m) setPerM(m); setCat0(cat || null); setSub(s2); setSec(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
+  const [tries, setTries] = useState(0);          // server not reachable (e.g. restarting): retry, never claim the data is gone
+  useEffect(() => { if (!d?.down) return undefined; const t = setTimeout(() => setTries(n => n + 1), 5000); return () => clearTimeout(t); }, [d]);
   useEffect(() => {        // first load: find the data, open the newest full month
+    if (tries) setD(null);
     api('/api/yt/data').then(x => {
       if (x.empty) { setD(x); return; }
       setAvail(x.days_available);
       const ms = monthsOf(x.days_available);
       setRange(ms.length ? monthRange(ms[0]) : [x.start, x.end]);
-    }).catch(() => setD({ empty: true }));
-  }, []);
+    }).catch(() => setD({ down: true }));
+  }, [tries]);
   useEffect(() => {
     if (!range) return;
     setD(null);
@@ -151,12 +154,16 @@ export default function YouTube({ meta, only }) {
       const names = x.channels.map(c => c.name);
       setP(pickPrimary(names));
       setOn(prev => (prev ? new Set(names.filter(n => prev.has(n))) : new Set(names)));
-    });
-  }, [range, meta]);
+    }).catch(() => setD({ down: true }));
+  }, [range, meta, tries]);
 
   const Ms = useMemo(() => (d && !d.empty && P && on ? Object.fromEntries(FMTS.map(f => [f, build(d, P, on, '', f)])) : null), [d, P, on]);
   const M = Ms?.short;
 
+  if (d?.down) return (
+    <div className="card empty-yt"><h2>{tx(lang, 'The server is not answering right now', 'सर्वर अभी जवाब नहीं दे रहा')}</h2>
+      <p className="muted">{tx(lang, 'It may be restarting. Your data is safe; trying again every 5 seconds…', 'शायद यह दोबारा शुरू हो रहा है। आपका डेटा सुरक्षित है; हर 5 सेकंड में फिर कोशिश…')}</p>
+      <button className="btn primary" onClick={() => setTries(n => n + 1)}>{tx(lang, 'Try again now', 'अभी फिर कोशिश करें')}</button></div>);
   if (d?.empty) return <EmptyYt />;
   if (!range || !d || !M) return <div className="loading">…</div>;
   const months = monthsOf(avail || []);

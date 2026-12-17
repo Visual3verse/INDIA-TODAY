@@ -640,3 +640,15 @@ def story_pools(rows, P, keep=12):
         else:
             x["note"] = [f"{led} led with {x['lead_share']}% ({ln} videos). {P} had no video in this story.", f"{led} {x['lead_share']}% के साथ आगे ({ln} वीडियो)। इस खबर में {P} का कोई वीडियो नहीं।"]
     return out
+
+
+
+def peek(start, end, channel, db):
+    """The Insights analysis for this period if it is already worked out, else None (never computes)."""
+    lo, hi = db.execute(select(func.min(YtVideo.day), func.max(YtVideo.day))).one()
+    if not lo:
+        return None
+    s, e = (date.fromisoformat(start) if start else lo), (date.fromisoformat(end) if end else hi)
+    key = (s, e, channel, db.scalar(select(func.max(YtUpload.id))), db.scalar(select(func.count()).select_from(YtVideo)),
+           db.scalar(select(func.count()).select_from(YtVideo).where(YtVideo.kind.is_(None))))
+    return _cache.get(key)

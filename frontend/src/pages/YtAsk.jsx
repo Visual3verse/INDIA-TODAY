@@ -148,8 +148,8 @@ function Answer({ h, onRemove }) {
           <button className="png-b" onClick={() => downloadCsv(h.plan.title, cols, rows)}>⤓ CSV</button>
           <button className="png-b" onClick={onRemove} title={tx(lang, 'Remove', 'हटाएँ')}>✕</button></div></header>
       <h3 className="ak-title">{h.plan.title}</h3>
-      <div className={'ak-a' + (h.explain ? ' ex' : '')}><span className="ak-badge">{h.by_ai ? `AI · ${h.model}` : tx(lang, 'Summary', 'सारांश')}</span><div>{h.explain && <span className="ak-tag">{tx(lang, 'Analysis from the Insights findings', 'इनसाइट्स के निष्कर्षों से विश्लेषण')}</span>}{h.follow_up && <span className="ak-tag">{tx(lang, 'Follow-up', 'आगे का सवाल')}</span>}<p>{h.answer}</p></div></div>
-      {h.facts?.length > 0 && <div className="ak-facts">{h.facts.map(([k, v], i) => <div key={i}><span>{k}</span><b>{v}</b></div>)}</div>}
+      <div className={'ak-a' + (h.explain ? ' ex' : '')}><span className="ak-badge">{h.by_ai ? `AI · ${h.model}` : tx(lang, 'Summary', 'सारांश')}</span><div>{h.explain && <span className="ak-tag">{tx(lang, 'Analysis from the Insights findings', 'इनसाइट्स के निष्कर्षों से विश्लेषण')}</span>}{h.follow_up && <span className="ak-tag">{tx(lang, 'Follow-up', 'आगे का सवाल')}</span>}<Rich text={h.answer} /></div></div>
+      {h.facts?.length > 0 && <Facts facts={h.facts} />}
       {canChart && (
         <div className="sx-switch no-export ak-views">{types.map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
       )}
@@ -207,5 +207,41 @@ function Answer({ h, onRemove }) {
           <p className="muted small">{tx(lang, 'The AI only chose what to measure; the numbers are computed from the data. The answer text can still word things loosely, so check it against the key numbers and the table.', 'AI ने सिर्फ़ यह चुना कि क्या मापना है; आँकड़े डेटा से निकाले गए हैं। जवाब के शब्द फिर भी ढीले हो सकते हैं, इसलिए मुख्य आँकड़ों और टेबल से मिलाएँ।')}</p></details>
       </div>
     </section>
+  );
+}
+
+
+/** The written answer: **headings**, "- " bullets and **bold** words. */
+function Rich({ text }) {
+  const inline = t => t.split(/(\*\*[^*]+\*\*)/g).map((x, i) => (x.startsWith('**') && x.endsWith('**') ? <b key={i}>{x.slice(2, -2)}</b> : x));
+  const blocks = [];
+  let list = null;
+  (text || '').replace(/([.!?।])\s+-\s+(?=\S)/g, '$1\n- ').split('\n').forEach((raw, i) => {
+    const l = raw.trim();
+    if (!l) { list = null; return; }
+    const head = l.match(/^\*\*([^*]+)\*\*:?\s*(.*)$/);
+    if (/^([-•*]|\d+[.)])\s+/.test(l)) {
+      if (!list) { list = []; blocks.push({ ul: list, k: i }); }
+      list.push(l.replace(/^([-•*]|\d+[.)])\s+/, ''));
+    } else if (head) {
+      list = null;
+      blocks.push({ h: head[1], k: i });
+      if (/^([-•*]|\d+[.)])\s+/.test(head[2])) { list = [head[2].replace(/^([-•*]|\d+[.)])\s+/, '')]; blocks.push({ ul: list, k: i + 0.5 }); }
+      else if (head[2]) blocks.push({ p: head[2], k: i + 0.5 });
+    } else { list = null; blocks.push({ p: l, k: i }); }
+  });
+  return <div className="ak-rich">{blocks.map(b => (b.h ? <h4 key={b.k}>{b.h}</h4> : b.ul ? <ul key={b.k}>{b.ul.map((x, j) => <li key={j}>{inline(x)}</li>)}</ul> : <p key={b.k}>{inline(b.p)}</p>))}</div>;
+}
+
+/** The numbers behind the answer, worked out from the data: the first six, the rest on request. */
+function Facts({ facts }) {
+  const { lang } = useLang();
+  const [all, setAll] = useState(false);
+  const shown = all ? facts : facts.slice(0, 6);
+  return (
+    <div className="ak-fwrap">
+      <div className="ak-facts">{shown.map(([k, v], i) => <div key={i}><span>{k}</span><b>{v}</b></div>)}</div>
+      {facts.length > 6 && <button className="sx-link" onClick={() => setAll(x => !x)}>{all ? tx(lang, 'Fewer numbers', 'कम आँकड़े') : tx(lang, `All ${facts.length} numbers behind this answer`, `इस जवाब के पीछे के सभी ${facts.length} आँकड़े`)}</button>}
+    </div>
   );
 }
