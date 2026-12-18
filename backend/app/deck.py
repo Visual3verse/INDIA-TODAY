@@ -125,6 +125,10 @@ def build_spec(db: Session, start: str | None, end: str | None, keywords: list[l
                                  f"Long form leader: {order_lf[0]} ({mn(V(order_lf[0], 'video'))}); Live leader: {order_lv[0]} ({mn(V(order_lv[0], 'live'))})."],
                    "source": src})
 
+    vm = views_matrix(rows, chans)
+    slides.append({**vm, "section": "Overview", "title": "Shorts lead view contribution while long form remains limited",
+                   "subtitle": f"Video views (Mn) by format · {period} · {US} rank in the top row", "source": src})
+
     # daily trend
     days = sorted({r.day for r in rows})
     dv = defaultdict(lambda: defaultdict(int))
@@ -372,6 +376,62 @@ def build_spec(db: Session, start: str | None, end: str | None, keywords: list[l
                               "Not in this data: live concurrency (average and peak viewers), CTV views (Comscore) and other channels such as AT2. Add those sources to bring those slides back."]})
     return {"start": s.isoformat(), "end": e.isoformat(), "period": period, "us": US, "channels": chans, "n_videos": len(rows),
             "slides": slides, "summary_by_ai": summary_by_ai, "suggested_keywords": [p["name"].split(" · ")[0] for p in pools[:6]]}
+
+
+PRIMARY_HOURS = 11.5   # an always-on feed is kept by YouTube in pieces of at most 12 hours
+
+
+def views_matrix(rows, chans, us=US):
+    """Views (Mn) by format per channel, with primary / secondary live, premieres, totals, ranks and % contribution."""
+    t = {c: defaultdict(float) for c in chans}
+    for r in rows:
+        if r.channel not in t:
+            continue
+        o = t[r.channel]
+        o[r.fmt] += r.views
+        if r.fmt == "video" and r.kind == "premiere":
+            o["prem"] += r.views
+        if r.fmt == "live":
+            o["prim" if ((r.length_s or 0) >= PRIMARY_HOURS * 3600 or r.kind == "live_now") else "sec"] += r.views
+    for o in t.values():
+        o["tot"] = o["short"] + o["video"] + o["live"]
+    order = sorted(chans, key=lambda c: -t[c]["tot"])
+    keys = ["short", "video", "live", "prim", "sec", "prem", "tot"]
+    pk = ["short", "video", "live", "prem"]
+    data = {c: [t[c][k] / 1e6 for k in keys] + [order.index(c) + 1] + [t[c][k] / (t[c]["tot"] or 1) * 100 for k in pk] for c in order}
+    cols = len(keys) + 1 + len(pk)
+    rank = []
+    for j in range(cols):
+        if j == len(keys):                       # the Rank column: our overall rank
+            rank.append(data[us][j] if us in data else None)
+            continue
+        ranked = sorted(order, key=lambda c: -data[c][j])
+        rank.append(ranked.index(us) + 1 if us in data else None)
+    best = [None if j == len(keys) else max(order, key=lambda c: data[c][j]) for j in range(cols)]
+    def fmt(v, j):
+        if j == len(keys):
+            return str(v)
+        if j > len(keys):
+            return f"{v:.0f}%"
+        return f"{v:,.0f}" if v >= 100 else f"{v:.1f}"
+    out_rows = [[c] + [fmt(v, j) for j, v in enumerate(data[c])] + ["n/a", "n/a"] for c in order]
+    top1, top2 = order[0], order[1]
+    sh = lambda c: data[c][len(keys) + 1]
+    ns = sorted(order, key=lambda c: -(t[c]["video"] + t[c]["live"]))
+    vod = max(order, key=lambda c: t[c]["video"])
+    lv = max(order, key=lambda c: t[c]["live"])
+    notes = [f"{top1} and {top2} top views, with {sh(top1):.0f}% and {sh(top2):.0f}% from Shorts.",
+             f"{us} ranks #{order.index(us) + 1} with Shorts and #{ns.index(us) + 1} without Shorts." if us in data else "",
+             f"{vod} leads VOD ({t[vod]['video'] / 1e6:,.0f}M); {lv} leads Live ({t[lv]['live'] / 1e6:,.0f}M)"
+             + (f"; live is {data[us][len(keys) + 3]:.0f}% of {us}'s views." if us in data else ".")]
+    return {"type": "matrix", "us": us,
+            "groups": [["Video Views (Mn)", 8, "2F5597", "4472C4"], ["% Contribution", 4, "C55A11", "E07B39"], ["Legacy", 2, "1F1F1F", "595959"]],
+            "cols": ["Shorts", "VOD", "Live Stream", "Primary Live Stream", "Secondary Live Stream", "VOD Premier", "Grand Total", "Rank",
+                     "Shorts", "VOD", "Live Stream", "VOD Premier", "Views", "%"],
+            "rank_row": [("–" if r is None else str(r)) for r in rank] + ["–", "–"],
+            "rows": out_rows, "best": [best[j] for j in range(cols)] + [None, None], "takeaways": [n for n in notes if n],
+            "footnote": f"VOD = uploads + premieres. Primary live = always-on feed (streams of {PRIMARY_HOURS:g} h or more; YouTube keeps a 24×7 feed in ~12 h pieces); "
+                        "secondary = other live. Legacy (views of videos published before the period) is not in the uploaded data."}
 
 
 def _parse_keywords(kw: str) -> list[list[str]]:

@@ -143,6 +143,7 @@ function Slide({ s, n, sec }) {
           <div className="dk-chart">{s.kpis && <div className="dk-kpis sm">{s.kpis.map(k => <div key={k.label}><span>{k.label}</span><b>{k.value}</b></div>)}</div>}<MiniChart c={s.chart} /></div>
           {s.table ? <MiniTable t={s.table} small /> : <ol className="dk-tk">{(s.takeaways || []).map((t, i) => <li key={i}>{t}</li>)}</ol>}</div>}
         {s.type === 'table' && <MiniTable t={s.table} />}
+        {s.type === 'matrix' && <MiniTable t={{ columns: ['Channel', ...s.cols.map((c, i) => (i >= 8 && i < 12 ? `% ${c}` : i >= 12 ? `Legacy ${c}` : c))], rows: [[`${s.us} rank`, ...s.rank_row], ...s.rows], highlight: s.us }} small />}
         {s.type === 'swot' && <div className="dk-swot">{[['S', 'Strengths', '#0F7B3F'], ['W', 'Weaknesses', '#C2410C'], ['O', 'Opportunities', '#3E6FA8'], ['T', 'Threats', '#CB0F22']].map(([q, nm, c]) => (
           <div key={q} style={{ '--qc': c }}><b>{nm}</b><ul>{(s.swot[q] || []).map((t, i) => <li key={i}>{t}</li>)}</ul></div>))}</div>}
         {s.type === 'steps' && <div className="dk-split"><ol className="dk-steps">{s.steps.map((t, i) => <li key={i}>{t}</li>)}</ol>

@@ -346,6 +346,62 @@ def s_table(prs, sp):
     return sl
 
 
+def s_matrix(prs, sp):
+    """The views-by-format table: grouped headers, our rank on top, our row in red, each column's leader in green."""
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    header(sl, sp)
+    cols, rows, groups = sp["cols"], sp["rows"], sp["groups"]
+    n_r, n_c = len(rows) + 3, len(cols) + 1
+    x, y, w = 0.6, 1.95, 12.13
+    rh = min(0.28, 3.4 / n_r)
+    gt = sl.shapes.add_table(n_r, n_c, Inches(x), Inches(y), Inches(w), Inches(rh * n_r + 0.25))
+    gt.name = "Views by format table"
+    tb = gt.table
+    tb.columns[0].width = Inches(1.75)
+    for j in range(1, n_c):
+        tb.columns[j].width = Emu(int((Inches(w) - Inches(1.75)) / (n_c - 1)))
+    for i in range(n_r):
+        tb.rows[i].height = Inches(rh + (0.16 if i == 1 else 0))
+
+    def put(cell, val, color=INK, bold=False, fill=WHITE, size=10, align=PP_ALIGN.CENTER):
+        cell.fill.solid(); cell.fill.fore_color.rgb = rgb(fill)
+        cell.margin_left = cell.margin_right = Inches(0.03); cell.margin_top = cell.margin_bottom = Inches(0.01)
+        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+        tf = cell.text_frame; tf.word_wrap = True
+        p = tf.paragraphs[0]; p.alignment = align
+        _run(p, val, size, color, bold)
+    hdr = tb.cell(0, 0); hdr.merge(tb.cell(1, 0))
+    put(hdr, "Channels", WHITE, True, groups[0][2], 11)
+    c0 = 1
+    for name, span, dark_, light in groups:
+        g = tb.cell(0, c0)
+        if span > 1:
+            g.merge(tb.cell(0, c0 + span - 1))
+        put(g, name, WHITE, True, dark_, 11)
+        for j in range(c0, c0 + span):
+            put(tb.cell(1, j), cols[j - 1], WHITE, True, light, 9)
+        c0 += span
+    rank_fill = "9C4A1A"
+    put(tb.cell(2, 0), f"{sp['us']} Rank", WHITE, True, rank_fill, 10, PP_ALIGN.LEFT)
+    for j, v in enumerate(sp["rank_row"], start=1):
+        put(tb.cell(2, j), v, WHITE, True, rank_fill, 10)
+    for i, r in enumerate(rows, start=3):
+        ours = r[0] == sp["us"]
+        put(tb.cell(i, 0), r[0], WHITE if ours else INK, ours, RED if ours else WHITE, 10, PP_ALIGN.LEFT)
+        for j, v in enumerate(r[1:], start=1):
+            best = sp["best"][j - 1] == r[0]
+            na = v == "n/a"
+            put(tb.cell(i, j), v, WHITE if best else (MUTED if na else INK), best, "548235" if best else ("EEEEEE" if na else ("F7F7F7" if i % 2 else WHITE)), 10)
+    ty = y + rh * n_r + 0.16 + 0.18
+    for k, t in enumerate(sp.get("takeaways", [])[:3]):
+        badge(sl, 0.6, ty + 0.01, 0.26, str(k + 1), size=10)
+        text(sl, 0.98, ty, 11.7, 0.3, t, size=12)
+        ty += 0.3
+    if sp.get("footnote"):
+        text(sl, 0.6, ty + 0.06, 12.1, 0.35, sp["footnote"], size=8.5, color=GREY)
+    return sl
+
+
 def s_swot(prs, sp):
     sl = prs.slides.add_slide(prs.slide_layouts[6])
     header(sl, sp)
@@ -402,7 +458,7 @@ def render(spec) -> bytes:
             sec += 1
             sl = s_section(prs, sp, sec)
         else:
-            sl = {"summary": s_summary, "chart": s_chart, "table": s_table, "swot": s_swot, "steps": s_steps, "notes": s_notes}[t](prs, sp)
+            sl = {"summary": s_summary, "chart": s_chart, "table": s_table, "swot": s_swot, "steps": s_steps, "notes": s_notes, "matrix": s_matrix}[t](prs, sp)
             footer(sl, sp.get("source"), n)
         notes = sp.get("takeaways") or sp.get("points") or []
         if notes:
